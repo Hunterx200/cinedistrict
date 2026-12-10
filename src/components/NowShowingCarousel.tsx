@@ -1,0 +1,220 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Movie } from '../types/cinema';
+import { Heart, Star } from 'lucide-react';
+
+interface NowShowingCarouselProps {
+  movies: Movie[];
+  onSelectMovie: (movie: Movie) => void;
+  onBookMovie: (movie: Movie) => void;
+  watchlist: string[];
+  onToggleWatchlist: (movieId: string) => void;
+}
+
+export const NowShowingCarousel: React.FC<NowShowingCarouselProps> = ({
+  movies,
+  onSelectMovie,
+  onBookMovie,
+  watchlist,
+  onToggleWatchlist,
+}) => {
+  const [offset, setOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef({ startX: 0, startOffset: 0, moved: 0 });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const count = movies.length;
+
+  // Reset offset if movie list changes
+  useEffect(() => {
+    setOffset(0);
+  }, [count]);
+
+  // Gentle continuous auto-drift (pauses only while dragging)
+  useEffect(() => {
+    if (isDragging || count <= 1) return;
+    let animId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(now - last, 50);
+      last = now;
+      setOffset((prev) => prev + dt * 0.00024);
+      animId = requestAnimationFrame(tick);
+    };
+    animId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animId);
+  }, [isDragging, count]);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    setIsDragging(true);
+    dragRef.current = { startX: e.clientX, startOffset: offset, moved: 0 };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragRef.current.startX;
+    dragRef.current.moved = Math.max(dragRef.current.moved, Math.abs(dx));
+    setOffset(dragRef.current.startOffset - dx / 240);
+  };
+
+  const handlePointerUp = () => {
+    setIsDragging(false);
+  };
+
+  if (count === 0) return null;
+
+  // Render up to 7 visible slots around the active center (-3 .. +3)
+  const visibleSlots = [-3, -2, -1, 0, 1, 2, 3];
+  const baseIndex = Math.floor(offset);
+  const frac = offset - baseIndex;
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseLeave={() => {
+        setIsDragging(false);
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      className="relative select-none overflow-hidden py-4 cursor-grab active:cursor-grabbing"
+      style={{ touchAction: 'pan-y' }}
+    >
+      {/* Curved Arch Card Stage */}
+      <div className="relative h-[370px] sm:h-[400px] flex items-center justify-center">
+        {visibleSlots.map((slot) => {
+          const rel = slot - frac; // continuous distance from center
+          const movieIdx = (((baseIndex + slot) % count) + count) % count;
+          const movie = movies[movieIdx];
+          const absRel = Math.abs(rel);
+          const isCenter = absRel < 0.45;
+          const isSaved = watchlist.includes(movie.id);
+
+          // Arch geometry matching reference: curved arc + subtle tilt
+          const spacing = typeof window !== 'undefined' && window.innerWidth < 640 ? 205 : 245;
+          const translateX = rel * spacing;
+          const translateY = Math.pow(absRel, 1.75) * 14;
+          const rotateDeg = rel * 3.8;
+          const scale = isCenter ? 1.04 : Math.max(0.84, 1 - absRel * 0.055);
+          const opacity = Math.max(0, 1 - Math.max(0, absRel - 2.3) * 0.9);
+          const zIndex = Math.round(20 - absRel * 4);
+
+          return (
+            <div
+              key={`${slot}-${movie.id}`}
+              style={{
+                transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotateDeg}deg) scale(${scale})`,
+                opacity,
+                zIndex,
+              }}
+              onClick={() => {
+                if (dragRef.current.moved > 8) return;
+                onSelectMovie(movie);
+              }}
+              className={`absolute w-[195px] sm:w-[225px] aspect-[2/3] rounded-2xl overflow-hidden bg-[#11141E] transition-shadow duration-200 cursor-pointer ${
+                isCenter
+                  ? 'border-2 border-white shadow-[0_20px_50px_rgba(0,0,0,0.85)]'
+                  : 'border border-white/15 shadow-xl'
+              }`}
+            >
+              {/* Poster Image */}
+              {movie.posterImage && (
+                <img
+                  src={movie.posterImage}
+                  alt={movie.title}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              )}
+
+              {/* Legibility Gradient */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/45 pointer-events-none" />
+
+              {/* Top Number Badge & Rating Pill */}
+              <div className="relative z-10 p-2.5 flex items-center justify-between">
+                <span className="w-7 h-7 rounded-full bg-black/80 border border-white/20 flex items-center justify-center text-[11px] font-extrabold text-white font-mono">
+                  {String(movieIdx + 1).padStart(2, '0')}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleWatchlist(movie.id);
+                    }}
+                    aria-label="Toggle watchlist"
+                    className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                      isSaved
+                        ? 'bg-[#F84464] border-[#FF6B84] text-white'
+                        : 'bg-black/75 border-white/15 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <Heart className={`w-3 h-3 ${isSaved ? 'fill-white' : ''}`} />
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/80 border border-white/15 text-[10px] font-bold text-white">
+                    <Star className="w-2.5 h-2.5 fill-[#F84464] text-[#F84464]" />
+                    {movie.rating} • {movie.votes}
+                  </span>
+                </div>
+              </div>
+
+              {/* Bottom Title & Book Tickets CTA */}
+              <div className="absolute bottom-0 inset-x-0 z-10 p-3 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-200">
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-white">
+                    {movie.certification}
+                  </span>
+                  <span className="truncate text-zinc-300">
+                    {movie.genres.slice(0, 2).join(' / ')}
+                  </span>
+                </div>
+
+                <h3 className="font-display font-black text-base sm:text-lg uppercase tracking-tight text-white leading-tight line-clamp-1">
+                  {movie.title}
+                </h3>
+
+                <p className="text-[11px] text-zinc-300 truncate">{movie.language}</p>
+
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (dragRef.current.moved > 8) return;
+                    onBookMovie(movie);
+                  }}
+                  className="w-full py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs transition-colors cursor-pointer shadow-md"
+                >
+                  Book tickets →
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Curved Marquee Ribbon Underneath (matching reference image) */}
+      <div className="relative -mt-4 pointer-events-none">
+        <svg viewBox="0 0 1200 95" className="w-full h-16 sm:h-20 overflow-visible">
+          <defs>
+            <path id="nowShowingCurve" d="M -80,82 Q 600,4 1280,82" />
+          </defs>
+          <text className="fill-zinc-200 text-[16px] sm:text-[18px] font-extrabold tracking-wide">
+            <textPath href="#nowShowingCurve" startOffset="50%" textAnchor="middle">
+              Your seat is <tspan className="fill-amber-400">waiting.</tspan>{' '}
+              <tspan className="fill-[#F84464]">✦</tspan> Lights down.{' '}
+              <tspan className="fill-amber-400">Phones off.</tspan>{' '}
+              <tspan className="fill-[#F84464]">✦</tspan> Every format.{' '}
+              <tspan className="fill-amber-400">IMAX • 4DX • Atmos.</tspan>{' '}
+              <tspan className="fill-[#F84464]">✦</tspan> Your seat is{' '}
+              <tspan className="fill-amber-400">waiting.</tspan>
+            </textPath>
+          </text>
+        </svg>
+        <p className="text-center text-[10px] uppercase tracking-[0.28em] text-zinc-500 -mt-1">
+          Drag to spin • Continuous showcase
+        </p>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,125 @@
+import React, { useState } from 'react';
+import { BookingRecord } from '../types/cinema';
+import { TicketQrCode } from './TicketQrCode';
+import { downloadTicketPng } from '../utils/downloadTicket';
+import { Ticket, X, MapPin, Calendar, Download, Copy, Ban } from 'lucide-react';
+
+interface MyBookingsModalProps {
+  isOpen: boolean;
+  bookings: BookingRecord[];
+  onClose: () => void;
+  onCancelBooking?: (bookingId: string) => void;
+}
+
+export const MyBookingsModal: React.FC<MyBookingsModalProps> = ({
+  isOpen,
+  bookings,
+  onClose,
+  onCancelBooking,
+}) => {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl bg-[#11141E] border border-white/15 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+          <div className="flex items-center gap-2.5">
+            <Ticket className="w-5 h-5 text-[#F84464]" />
+            <h2 className="font-display text-lg font-bold text-white">My M-Tickets</h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-4">
+          {bookings.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <Ticket className="w-10 h-10 text-zinc-600 mx-auto" />
+              <p className="text-sm font-semibold text-zinc-300">No tickets booked yet</p>
+              <p className="text-xs text-zinc-500">
+                Pick a movie in Hindi, Bengali, Tamil, Telugu, Kannada, or Malayalam to book your seats!
+              </p>
+            </div>
+          ) : (
+            bookings.map((b) => (
+              <div
+                key={b.bookingId}
+                className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#F84464]/20 text-[#FF6B84]">
+                      {b.language} • {b.format}
+                    </span>
+                    <span className="font-mono text-xs text-zinc-400">{b.bookingId}</span>
+                  </div>
+                  <h3 className="font-display font-bold text-lg text-white">{b.movieTitle}</h3>
+                  <p className="text-xs text-zinc-400 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-zinc-500" />
+                    {b.theatreName}, {b.city}
+                  </p>
+                  <p className="text-xs text-zinc-300 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+                    {b.dateLabel} • {b.showTime} • Seats:{' '}
+                    <span className="text-amber-300 font-bold">{b.seats.join(', ')}</span>
+                  </p>
+                </div>
+
+                <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
+                  <div className="p-1.5 rounded-xl bg-white text-black">
+                    <TicketQrCode value={b.bookingId} size={52} />
+                  </div>
+                  <span className="font-display font-extrabold text-base text-white">
+                    ₹{b.grandTotal}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => downloadTicketPng(b)}
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-400 cursor-pointer"
+                      title="Download Pass (PNG)"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        const summary = `${b.movieTitle} | ${b.theatreName} | ${b.dateLabel} ${b.showTime} | Seats: ${b.seats.join(', ')} | ID: ${b.bookingId}`;
+                        navigator.clipboard?.writeText(summary).catch(() => {});
+                        setCopiedId(b.bookingId);
+                        setTimeout(() => setCopiedId(null), 1800);
+                      }}
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sky-400 cursor-pointer"
+                      title={copiedId === b.bookingId ? 'Copied!' : 'Copy Details'}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    {onCancelBooking && b.cancellationAvailable !== false && (
+                      <button
+                        onClick={() => onCancelBooking(b.bookingId)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[11px] font-semibold cursor-pointer"
+                        title="Cancel Ticket"
+                      >
+                        <Ban className="w-3 h-3" />
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { City, Movie } from '../types/cinema';
-import { Clapperboard, MapPin, Mic, MicOff, Search, Ticket, X, ChevronDown, Sparkles, Star } from 'lucide-react';
+import { Clapperboard, MapPin, Mic, MicOff, Search, Ticket, X, ChevronDown, Sparkles, Star, Sun, Moon } from 'lucide-react';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -40,6 +40,8 @@ interface NavbarProps {
   onOpenBookings: () => void;
   onOpenOffers: () => void;
   onResetHome: () => void;
+  isLightTheme: boolean;
+  onToggleTheme: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -54,6 +56,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenBookings,
   onOpenOffers,
   onResetHome,
+  isLightTheme,
+  onToggleTheme,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -196,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     );
   };
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#090B10]/95">
+    <header className="theme-navbar sticky top-0 z-40 border-b border-white/10 bg-[#090B10]/95 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
         {/* Brand */}
         <button
@@ -207,10 +211,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Clapperboard className="w-5 h-5 text-white" />
           </div>
           <div className="leading-none">
-            <span className="font-display font-extrabold text-lg tracking-tight text-white">
+            <span className="theme-heading font-display font-extrabold text-lg tracking-tight text-white">
               Cine<span className="text-[#F84464]">District</span>
             </span>
-            <span className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 font-medium">
+            <span className="theme-subtext block text-[10px] uppercase tracking-[0.2em] text-zinc-400 font-medium">
               Cinema &amp; IMAX
             </span>
           </div>
@@ -233,7 +237,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? 'Listening... say a movie name'
                   : 'Type 2+ letters or use mic to search any movie...'
               }
-              className={`w-full bg-white/[0.05] hover:bg-white/[0.07] focus:bg-white/[0.09] border border-white/10 focus:border-[#F84464]/60 rounded-xl pl-10 ${
+              className={`theme-select w-full bg-white/[0.05] hover:bg-white/[0.07] focus:bg-white/[0.09] border border-white/10 focus:border-[#F84464]/60 rounded-xl pl-10 ${
                 supportsVoice ? 'pr-16' : 'pr-9'
               } py-2 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none transition-all`}
             />
@@ -298,6 +302,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           <button
+            onClick={onToggleTheme}
+            className="theme-select md:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer transition-colors"
+            aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
+            title={isLightTheme ? 'Dark Mode' : 'Light Mode'}
+          >
+            {isLightTheme ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
+          </button>
+
+          <button
             onClick={onOpenOffers}
             className="md:hidden p-2 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
             aria-label="Offers"
@@ -306,6 +319,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           {/* Desktop Right Actions */}
+          <button
+            onClick={onToggleTheme}
+            className="theme-select hidden md:inline-flex items-center justify-center p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-200 transition-colors cursor-pointer"
+            aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
+            title={isLightTheme ? 'Dark Mode' : 'Light Mode'}
+          >
+            {isLightTheme ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
+          </button>
           <button
             onClick={onOpenOffers}
             className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/25 text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
@@ -316,7 +337,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenCityModal}
-            className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-sm font-medium text-zinc-200 transition-colors cursor-pointer"
+            className="theme-select hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-sm font-medium text-zinc-200 transition-colors cursor-pointer"
           >
             <MapPin className="w-4 h-4 text-[#F84464]" />
             <span>{selectedCity}</span>

@@ -1,6 +1,74 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Movie } from '../types/cinema';
 import { Heart, Star } from 'lucide-react';
+import { MovieLogo } from './MovieLogo';
+import { resolveMoviePoster } from '../services/posterResolver';
+
+const CarouselPoster: React.FC<{ movie: Movie }> = ({ movie }) => {
+  const [src, setSrc] = useState(movie.posterImage);
+  const [failed, setFailed] = useState(false);
+  const [triedFallback, setTriedFallback] = useState(false);
+
+  useEffect(() => {
+    setSrc(movie.posterImage);
+    setFailed(false);
+    setTriedFallback(false);
+    if (!movie.posterImage) {
+      let cancelled = false;
+      setTriedFallback(true);
+      resolveMoviePoster(movie.title).then((resolved) => {
+        if (!cancelled && resolved) {
+          setSrc(resolved);
+          setFailed(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [movie.posterImage, movie.title]);
+
+  const handleError = () => {
+    if (!triedFallback) {
+      setTriedFallback(true);
+      resolveMoviePoster(movie.title).then((resolved) => {
+        if (resolved && resolved !== src) {
+          setSrc(resolved);
+          setFailed(false);
+        } else {
+          setFailed(true);
+        }
+      });
+    } else {
+      setFailed(true);
+    }
+  };
+
+  return (
+    <div
+      className="absolute inset-0 w-full h-full"
+      style={{
+        background: `linear-gradient(155deg, ${movie.posterTheme.from} 0%, ${movie.posterTheme.via} 48%, ${movie.posterTheme.to} 100%)`,
+      }}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={movie.title}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={handleError}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center p-4 pb-24">
+          <MovieLogo movie={movie} size="md" />
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface NowShowingCarouselProps {
   movies: Movie[];
@@ -117,17 +185,8 @@ export const NowShowingCarousel: React.FC<NowShowingCarouselProps> = ({
                   : 'border border-white/15 shadow-xl'
               }`}
             >
-              {/* Poster Image */}
-              {movie.posterImage && (
-                <img
-                  src={movie.posterImage}
-                  alt={movie.title}
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-              )}
+              {/* Poster Image with Auto Fallback & Logo */}
+              <CarouselPoster movie={movie} />
 
               {/* Legibility Gradient */}
               <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/45 pointer-events-none" />
@@ -199,15 +258,15 @@ export const NowShowingCarousel: React.FC<NowShowingCarouselProps> = ({
           <defs>
             <path id="nowShowingCurve" d="M -80,82 Q 600,4 1280,82" />
           </defs>
-          <text className="fill-zinc-200 text-[16px] sm:text-[18px] font-extrabold tracking-wide">
+          <text className="theme-curve-text fill-zinc-200 text-[16px] sm:text-[18px] font-extrabold tracking-wide">
             <textPath href="#nowShowingCurve" startOffset="50%" textAnchor="middle">
-              Your seat is <tspan className="fill-amber-400">waiting.</tspan>{' '}
+              Your seat is <tspan className="theme-curve-accent fill-amber-400">waiting.</tspan>{' '}
               <tspan className="fill-[#F84464]">✦</tspan> Lights down.{' '}
-              <tspan className="fill-amber-400">Phones off.</tspan>{' '}
+              <tspan className="theme-curve-accent fill-amber-400">Phones off.</tspan>{' '}
               <tspan className="fill-[#F84464]">✦</tspan> Every format.{' '}
-              <tspan className="fill-amber-400">IMAX • 4DX • Atmos.</tspan>{' '}
+              <tspan className="theme-curve-accent fill-amber-400">IMAX • 4DX • Atmos.</tspan>{' '}
               <tspan className="fill-[#F84464]">✦</tspan> Your seat is{' '}
-              <tspan className="fill-amber-400">waiting.</tspan>
+              <tspan className="theme-curve-accent fill-amber-400">waiting.</tspan>
             </textPath>
           </text>
         </svg>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Movie } from '../types/cinema';
 import { ChevronLeft, ChevronRight, Play, Star } from 'lucide-react';
+import { resolveMoviePoster } from '../services/posterResolver';
 
 interface HeroSpotlightProps {
   featuredMovies: Movie[];
@@ -23,7 +24,7 @@ function drawHeroScreenCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (img && img.complete && img.naturalWidth > 0) {
-    const scale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+    const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
     const w = img.naturalWidth * scale;
     const h = img.naturalHeight * scale;
     ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
@@ -36,20 +37,38 @@ function drawHeroScreenCanvas(
     if (movie.nativeTitle) {
       ctx.fillStyle = movie.posterTheme.accent;
       ctx.font = 'bold 22px Inter, sans-serif';
-      ctx.fillText(movie.nativeTitle, canvas.width / 2, canvas.height / 2 - 28);
+      ctx.fillText(movie.nativeTitle, canvas.width / 2, canvas.height / 2 - 42, canvas.width - 48);
     }
 
-    const logoGrad = ctx.createLinearGradient(0, canvas.height / 2 - 18, 0, canvas.height / 2 + 26);
+    const logoGrad = ctx.createLinearGradient(0, canvas.height / 2 - 22, 0, canvas.height / 2 + 40);
     logoGrad.addColorStop(0, '#FFFFFF');
     logoGrad.addColorStop(1, movie.posterTheme.accent);
     ctx.fillStyle = logoGrad;
-    ctx.font = '900 34px Inter, sans-serif';
-    ctx.fillText(mainPart.toUpperCase(), canvas.width / 2, canvas.height / 2 + 16);
+    ctx.font = '900 32px Inter, sans-serif';
+
+    const words = mainPart.toUpperCase().split(' ');
+    const lines: string[] = [];
+    let currentLine = '';
+    for (const word of words) {
+      const test = currentLine ? `${currentLine} ${word}` : word;
+      if (ctx.measureText(test).width > canvas.width - 48 && currentLine) {
+        lines.push(currentLine);
+        currentLine = word;
+      } else {
+        currentLine = test;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+
+    const startY = canvas.height / 2 - ((lines.length - 1) * 38) / 2 + 8;
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, canvas.width / 2, startY + idx * 38, canvas.width - 44);
+    });
 
     if (subPart) {
       ctx.fillStyle = '#E4E4E7';
       ctx.font = 'bold 13px Inter, sans-serif';
-      ctx.fillText(`— ${subPart.toUpperCase()} —`, canvas.width / 2, canvas.height / 2 + 44);
+      ctx.fillText(`— ${subPart.toUpperCase()} —`, canvas.width / 2, startY + lines.length * 38 + 6, canvas.width - 48);
     }
   }
 }
@@ -64,14 +83,31 @@ function createHeroScreenTexture(movie: Movie): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
 
-  if (movie.posterImage) {
+  const tryLoadUrl = (url: string, allowFallback: boolean) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       drawHeroScreenCanvas(ctx, canvas, movie, img);
       texture.needsUpdate = true;
     };
-    img.src = movie.posterImage;
+    img.onerror = () => {
+      if (allowFallback) {
+        resolveMoviePoster(movie.title, true).then((resolved) => {
+          if (resolved && resolved !== url) {
+            tryLoadUrl(resolved, false);
+          }
+        });
+      }
+    };
+    img.src = url;
+  };
+
+  if (movie.posterImage) {
+    tryLoadUrl(movie.posterImage, true);
+  } else {
+    resolveMoviePoster(movie.title, true).then((resolved) => {
+      if (resolved) tryLoadUrl(resolved, false);
+    });
   }
 
   return texture;
@@ -327,7 +363,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       if (isDragging) {
         const dx = e.clientX - lastX;
         lastX = e.clientX;
-        const deltaAngle = dx * 0.0048;
+        const deltaAngle = -dx * 0.0048;
         currentRotY += deltaAngle;
         velocity = deltaAngle;
         autoElapsedMs = 0;

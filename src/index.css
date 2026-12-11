@@ -11,11 +11,75 @@
     color: #F4F4F5;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   }
+}
+
+/* Light Theme (White page, colorful posters & accents preserved) */
+html.light-theme body,
+html.light-theme .theme-page {
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
+
+html.light-theme .theme-navbar {
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: #E2E8F0;
+  color: #0F172A;
+}
+
+html.light-theme .theme-surface {
+  background-color: #FFFFFF;
+  border-color: #E2E8F0;
+  color: #0F172A;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+html.light-theme .theme-footer {
+  background-color: #F1F5F9;
+  border-color: #E2E8F0;
+  color: #475569;
+}
+
+html.light-theme .theme-heading {
+  color: #0F172A;
+}
+
+html.light-theme .theme-subtext {
+  color: #475569;
+}
+
+html.light-theme .theme-pill-idle {
+  background-color: #FFFFFF;
+  border-color: #CBD5E1;
+  color: #334155;
+}
+
+html.light-theme .theme-pill-idle:hover {
+  background-color: #F1F5F9;
+}
+
+html.light-theme .theme-select {
+  background-color: #FFFFFF;
+  border-color: #CBD5E1;
+  color: #0F172A;
+}
+
+html.light-theme .theme-banner {
+  background: linear-gradient(to right, #FFF1F2, #FEF3C7, #FFFFFF);
+  border-color: #E2E8F0;
+}
+
+html.light-theme .theme-curve-text {
+  fill: #1E293B;
+}
+
+html.light-theme .theme-curve-accent {
+  fill: #D97706;
 }
 
 /* Custom sleek scrollbar */

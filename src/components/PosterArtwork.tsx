@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Movie } from '../types/cinema';
 import { MovieLogo } from './MovieLogo';
+import { resolveMoviePoster } from '../services/posterResolver';
 
 interface PosterArtworkProps {
   movie: Movie;
@@ -14,7 +15,45 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
   compact = false,
 }) => {
   const { posterTheme, posterImage, title, language, genres, certification } = movie;
+  const [activeSrc, setActiveSrc] = useState<string>(posterImage);
   const [imgFailed, setImgFailed] = useState(false);
+  const [triedFallback, setTriedFallback] = useState(false);
+
+  useEffect(() => {
+    setActiveSrc(posterImage);
+    setImgFailed(false);
+    setTriedFallback(false);
+
+    if (!posterImage) {
+      let cancelled = false;
+      setTriedFallback(true);
+      resolveMoviePoster(title).then((resolved) => {
+        if (!cancelled && resolved) {
+          setActiveSrc(resolved);
+          setImgFailed(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [posterImage, title]);
+
+  const handleImageError = () => {
+    if (!triedFallback) {
+      setTriedFallback(true);
+      resolveMoviePoster(title).then((resolved) => {
+        if (resolved && resolved !== activeSrc) {
+          setActiveSrc(resolved);
+          setImgFailed(false);
+        } else {
+          setImgFailed(true);
+        }
+      });
+    } else {
+      setImgFailed(true);
+    }
+  };
 
   return (
     <div
@@ -24,13 +63,13 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
       }}
     >
       {/* Real Official Theatrical Movie Poster (includes exact movie logo) */}
-      {posterImage && !imgFailed && (
+      {activeSrc && !imgFailed && (
         <img
-          src={posterImage}
+          src={activeSrc}
           alt={title}
           loading="lazy"
           decoding="async"
-          onError={() => setImgFailed(true)}
+          onError={handleImageError}
           className="absolute inset-0 w-full h-full object-cover"
         />
       )}
@@ -50,8 +89,8 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
         )}
       </div>
 
-      {/* Fallback MovieLogo if image fails to load */}
-      {(!posterImage || imgFailed) && (
+      {/* Fallback MovieLogo if image is missing or fails to load */}
+      {(!activeSrc || imgFailed) && (
         <div
           className={`relative z-10 mt-auto ${
             compact ? 'p-2.5' : 'p-4 pb-11'

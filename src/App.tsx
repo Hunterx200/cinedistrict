@@ -32,6 +32,22 @@ export function App() {
   const [onlyWatchlist, setOnlyWatchlist] = useState(false);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [isOffersOpen, setIsOffersOpen] = useState(false);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cinedistrict_theme') === 'light';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('light-theme', isLightTheme);
+    try {
+      localStorage.setItem('cinedistrict_theme', isLightTheme ? 'light' : 'dark');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isLightTheme]);
 
   // Live TMDB / Trending Catalog + Global Search State (falls back cleanly to MOVIES)
   const [catalogMovies, setCatalogMovies] = useState<Movie[]>(() =>
@@ -283,7 +299,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#090B10] text-zinc-100">
+    <div className="theme-page min-h-screen flex flex-col bg-[#090B10] text-zinc-100 transition-colors">
       <Navbar
         selectedCity={selectedCity}
         onOpenCityModal={() => setIsCityModalOpen(true)}
@@ -303,6 +319,8 @@ export function App() {
         onOpenBookings={() => setIsBookingsOpen(true)}
         onOpenOffers={() => setIsOffersOpen(true)}
         onResetHome={handleResetHome}
+        isLightTheme={isLightTheme}
+        onToggleTheme={() => setIsLightTheme((prev) => !prev)}
       />
 
       {detailMovie && !bookingMovie ? (
@@ -351,10 +369,10 @@ export function App() {
             <section className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
+                  <h2 className="theme-heading font-display text-2xl sm:text-3xl font-extrabold text-white">
                     Now showing in {selectedCity}
                   </h2>
-                  <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
+                  <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-0.5">
                     Book tickets for movies running in theatres near you
                   </p>
                 </div>
@@ -386,7 +404,7 @@ export function App() {
                   className={`px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap cursor-pointer ${
                     selectedLanguage === 'All'
                       ? 'bg-amber-400 border-amber-400 text-black font-bold shadow-lg shadow-amber-400/20'
-                      : 'bg-white/[0.04] border-white/15 text-zinc-300 hover:bg-white/[0.09]'
+                      : 'theme-pill-idle bg-white/[0.04] border-white/15 text-zinc-300 hover:bg-white/[0.09]'
                   }`}
                 >
                   All
@@ -400,7 +418,7 @@ export function App() {
                       className={`px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap cursor-pointer ${
                         active
                           ? 'bg-amber-400 border-amber-400 text-black font-bold shadow-lg shadow-amber-400/20'
-                          : 'bg-white/[0.04] border-white/15 text-zinc-300 hover:bg-white/[0.09]'
+                          : 'theme-pill-idle bg-white/[0.04] border-white/15 text-zinc-300 hover:bg-white/[0.09]'
                       }`}
                     >
                       {lang}
@@ -419,7 +437,7 @@ export function App() {
                 <select
                   value={selectedGenre}
                   onChange={(e) => setSelectedGenre(e.target.value)}
-                  className="bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
+                  className="theme-select bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
                 >
                   {allGenres.map((g) => (
                     <option key={g} value={g}>
@@ -431,7 +449,7 @@ export function App() {
                 <select
                   value={selectedFormat}
                   onChange={(e) => setSelectedFormat(e.target.value as 'All' | MovieFormat)}
-                  className="bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
+                  className="theme-select bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
                 >
                   {allFormats.map((f) => (
                     <option key={f} value={f}>
@@ -443,7 +461,7 @@ export function App() {
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as 'recommended' | 'rating' | 'duration')}
-                  className="bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
+                  className="theme-select bg-[#11141E] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F84464] cursor-pointer"
                 >
                   <option value="recommended">Sort: Recommended</option>
                   <option value="rating">Sort: Top Rated ★</option>
@@ -455,7 +473,7 @@ export function App() {
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                     onlyWatchlist
                       ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
-                      : 'bg-[#11141E] border-white/10 text-zinc-300 hover:border-white/25'
+                      : 'theme-select bg-[#11141E] border-white/10 text-zinc-300 hover:border-white/25'
                   }`}
                 >
                   <Heart className={`w-3.5 h-3.5 ${onlyWatchlist ? 'fill-[#F84464] text-[#F84464]' : ''}`} />
@@ -516,21 +534,21 @@ export function App() {
             )}
 
             {/* District Experience Banner */}
-            <section className="rounded-3xl bg-gradient-to-r from-[#1A1025] via-[#171321] to-[#11141E] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <section className="theme-banner rounded-3xl bg-gradient-to-r from-[#1A1025] via-[#171321] to-[#11141E] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-500">
                   <Sparkles className="w-3.5 h-3.5" /> CineDistrict Pass
                 </span>
-                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                <h3 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white">
                   Use code <span className="text-[#F84464]">DISTRICT20</span> for 20% off
                 </h3>
-                <p className="text-xs sm:text-sm text-zinc-400">
+                <p className="theme-subtext text-xs sm:text-sm text-zinc-400">
                   Valid across IMAX, 4DX, Dolby Atmos &amp; F&amp;B combos in all 7 languages.
                 </p>
               </div>
               <button
                 onClick={() => setIsOffersOpen(true)}
-                className="px-5 py-2.5 rounded-xl bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-200 transition-colors cursor-pointer shrink-0"
+                className="px-5 py-2.5 rounded-xl bg-[#F84464] text-white font-bold text-xs sm:text-sm hover:brightness-110 transition-all cursor-pointer shrink-0 shadow-md shadow-[#F84464]/20"
               >
                 View All Offers
               </button>
@@ -541,10 +559,10 @@ export function App() {
               <section className="space-y-5 pt-2">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                    <h2 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white">
                       Explore All Movies in {selectedCity}
                     </h2>
-                    <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
+                    <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-0.5">
                       Browse all {filteredMovies.length} movies playing across formats and languages
                     </p>
                   </div>
@@ -568,10 +586,10 @@ export function App() {
       </main>
       )}
 
-      <footer className="border-t border-white/10 bg-[#07080C] py-8 mt-12">
+      <footer className="theme-footer border-t border-white/10 bg-[#07080C] py-8 mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <p>
-            <strong className="text-zinc-300">CineDistrict</strong> • BookMyShow &amp; District inspired
+            <strong className="theme-heading text-zinc-300">CineDistrict</strong> • BookMyShow &amp; District inspired
             cinema experience
           </p>
           <p>English • Hindi • Bengali • Tamil • Telugu • Kannada • Malayalam</p>

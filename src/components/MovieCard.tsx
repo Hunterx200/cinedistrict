@@ -19,7 +19,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   onToggleWatchlist,
 }) => {
   return (
-    <div className="group flex flex-col rounded-2xl bg-[#11141E] border border-white/[0.07] hover:border-white/20 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/50">
+    <div className="theme-surface group flex flex-col rounded-2xl bg-[#11141E] border border-white/[0.07] hover:border-white/20 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/50">
       {/* Poster Container */}
       <div
         onClick={() => onSelectMovie(movie)}
@@ -75,10 +75,10 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       {/* Card Body */}
       <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
         <div onClick={() => onSelectMovie(movie)} className="cursor-pointer">
-          <h3 className="font-display font-bold text-sm sm:text-base text-white line-clamp-1 group-hover:text-[#FF6B84] transition-colors">
+          <h3 className="theme-heading font-display font-bold text-sm sm:text-base text-white line-clamp-1 group-hover:text-[#FF6B84] transition-colors">
             {movie.title}
           </h3>
-          <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">
+          <p className="theme-subtext text-xs text-zinc-400 mt-0.5 line-clamp-1">
             {movie.genres.join(' / ')}
           </p>
         </div>
@@ -88,7 +88,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
             {movie.formats.slice(0, 2).map((fmt) => (
               <span
                 key={fmt}
-                className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white/[0.05] text-zinc-300 border border-white/10 whitespace-nowrap"
+                className="theme-pill-idle px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white/[0.05] text-zinc-300 border border-white/10 whitespace-nowrap"
               >
                 {fmt}
               </span>

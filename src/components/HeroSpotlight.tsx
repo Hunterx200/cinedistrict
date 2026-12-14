@@ -24,7 +24,7 @@ function drawHeroScreenCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (img && img.complete && img.naturalWidth > 0) {
-    const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+    const scale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
     const w = img.naturalWidth * scale;
     const h = img.naturalHeight * scale;
     ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
@@ -163,8 +163,8 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       120
     );
     // Inside concave panoramic arc looking out toward the screens (pulled back on portrait mobile)
-    camera.position.set(0, 0.75, isMobile ? 3.2 : 2.2);
-    camera.lookAt(0, 0.15, -6.5);
+    camera.position.set(0, 0.85, isMobile ? 3.2 : 2.2);
+    camera.lookAt(0, 0.32, -6.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
     renderer.setSize(container.clientWidth, container.clientHeight);
@@ -216,7 +216,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       new THREE.MeshBasicMaterial({ color: '#06080D' })
     );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.7, -5.5);
+    floor.position.set(0, -1.85, -5.5);
     scene.add(floor);
 
     // Concave Ring of Cinema Screens
@@ -251,8 +251,8 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         side: THREE.DoubleSide,
       });
       const screenMesh = new THREE.Mesh(geo, mat);
-      screenMesh.position.set(x, 0.1, z);
-      screenMesh.lookAt(0, 0.1, 0);
+      screenMesh.position.set(x, 0.42, z);
+      screenMesh.lookAt(0, 0.42, 0);
       screenMesh.userData = { movieIndex: idx, movie };
 
       // Glowing border frame behind screen
@@ -264,8 +264,8 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         side: THREE.DoubleSide,
       });
       const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-      frameMesh.position.set(x * 1.004, 0.1, z * 1.004);
-      frameMesh.lookAt(0, 0.1, 0);
+      frameMesh.position.set(x * 1.004, 0.42, z * 1.004);
+      frameMesh.lookAt(0, 0.42, 0);
 
       // Glossy floor reflection below screen
       const reflMat = new THREE.MeshBasicMaterial({
@@ -288,8 +288,8 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         depthWrite: false,
       });
       const labelMesh = new THREE.Mesh(labelGeo, labelMat);
-      labelMesh.position.set(x, 2.05, z);
-      labelMesh.lookAt(0, 2.05, 0);
+      labelMesh.position.set(x, 2.34, z);
+      labelMesh.lookAt(0, 2.34, 0);
 
       ringGroup.add(frameMesh, screenMesh, reflMesh, labelMesh);
       screenMeshes.push(screenMesh);
@@ -319,7 +319,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
     const getNearestSnap = (angle: number) => Math.round(angle / stepAngle) * stepAngle;
 
     const rotateScreenToFront = (idx: number) => {
-      const desiredMod = -idx * stepAngle;
+      const desiredMod = idx * stepAngle;
       const diff = Math.atan2(Math.sin(desiredMod - currentRotY), Math.cos(desiredMod - currentRotY));
       snapTargetAngle = currentRotY + diff;
       velocity = 0;
@@ -457,7 +457,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         autoElapsedMs += dt;
         if (autoElapsedMs >= AUTO_ADVANCE_MS) {
           autoElapsedMs = 0;
-          snapTargetAngle = getNearestSnap(currentRotY) - stepAngle;
+          snapTargetAngle = getNearestSnap(currentRotY) + stepAngle;
           isSnapping = true;
         }
       }
@@ -469,11 +469,11 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
 
       ringGroup.rotation.y = currentRotY;
 
-      // Determine frontmost screen (-Z in concave view: cos(angle + rotY) closest to 1)
+      // Determine frontmost screen (-Z in concave view: cos(angle - rotY) closest to 1)
       let bestIdx = 0;
       let bestCos = -Infinity;
       screenMeshes.forEach((_, idx) => {
-        const angle = (idx / count) * Math.PI * 2 + currentRotY;
+        const angle = (idx / count) * Math.PI * 2 - currentRotY;
         const c = Math.cos(angle);
         if (c > bestCos) {
           bestCos = c;
@@ -483,7 +483,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       frontIdx = bestIdx;
 
       screenMeshes.forEach((mesh, idx) => {
-        const angle = (idx / count) * Math.PI * 2 + currentRotY;
+        const angle = (idx / count) * Math.PI * 2 - currentRotY;
         const c = Math.cos(angle);
         const isFront = idx === frontIdx;
         const isHovered = idx === hoveredIdx;
@@ -568,7 +568,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         <button
           onClick={() => rotateControlsRef.current?.step(1)}
           aria-label="Previous featured movie"
-          className="pointer-events-auto p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/15 text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
+          className="pointer-events-auto p-2.5 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/85 border border-white/20 text-zinc-200 hover:text-white transition-all cursor-pointer shrink-0 shadow-lg"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -579,7 +579,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
               {String(activeIndex + 1).padStart(2, '0')} / {String(screens.length).padStart(2, '0')}
             </span>
           </div>
-          <div className="relative overflow-hidden rounded-2xl bg-[#0B0D14]/92 border border-white/15 px-4 sm:px-5 py-3.5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative overflow-hidden rounded-2xl bg-[#0B0D14]/75 backdrop-blur-xl border border-white/20 px-4 sm:px-5 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             {/* Top 5.2s progress line */}
             <div className="absolute top-0 inset-x-0 h-[2px] bg-white/10">
               <div
@@ -635,7 +635,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         <button
           onClick={() => rotateControlsRef.current?.step(-1)}
           aria-label="Next featured movie"
-          className="pointer-events-auto p-2.5 rounded-full bg-black/75 hover:bg-black border border-white/15 text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
+          className="pointer-events-auto p-2.5 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/85 border border-white/20 text-zinc-200 hover:text-white transition-all cursor-pointer shrink-0 shadow-lg"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

@@ -16,6 +16,7 @@ export interface CastMember {
   role: string;
   initials: string;
   accentColor: string;
+  photoUrl?: string;
 }
 
 export interface Movie {

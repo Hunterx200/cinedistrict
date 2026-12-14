@@ -1,0 +1,296 @@
+import React, { useEffect, useState } from 'react';
+import { X, ShieldCheck, IndianRupee, Ticket, Users, Lock, Plus, Trash2 } from 'lucide-react';
+import { Language, Movie } from '../types/cinema';
+import { LANGUAGES } from '../data/movies';
+import {
+  createAdminMovieApi,
+  deleteAdminMovieApi,
+  fetchAdminStatsApi,
+} from '../services/api';
+
+interface AdminModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  customMovies: Movie[];
+  onCustomMoviesChanged: (movies: Movie[]) => void;
+}
+
+export const AdminModal: React.FC<AdminModalProps> = ({
+  isOpen,
+  onClose,
+  customMovies,
+  onCustomMoviesChanged,
+}) => {
+  const [stats, setStats] = useState<{
+    totalBookings: number;
+    totalRevenue: number;
+    totalUsers: number;
+    activeLocks: number;
+    recentBookings: {
+      booking_id: string;
+      movie_title: string;
+      theatre_name: string;
+      total_amount: number;
+      status: string;
+      created_at: string;
+    }[];
+  } | null>(null);
+  const [title, setTitle] = useState('');
+  const [language, setLanguage] = useState<Language>('Hindi');
+  const [posterImage, setPosterImage] = useState('');
+  const [director, setDirector] = useState('');
+  const [synopsis, setSynopsis] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchAdminStatsApi()
+      .then(setStats)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load stats'));
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleAddMovie = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { movie } = await createAdminMovieApi({
+        title: title.trim(),
+        language,
+        genres: ['Drama', 'Feature'],
+        certification: 'UA',
+        durationMins: 145,
+        releaseDate: 'Now Showing',
+        rating: 8.8,
+        votes: '12.4K',
+        formats: ['IMAX 2D', 'Dolby Atmos', '2D'],
+        tagline: 'Added via CineDistrict Admin',
+        posterImage: posterImage.trim(),
+        trailerCaptions: [title.trim(), 'Now showing in theatres near you.'],
+        synopsis: synopsis.trim() || `${title.trim()} is now playing in cinemas.`,
+        director: director.trim() || 'Theatrical Release',
+        cast: [],
+        posterTheme: {
+          from: '#2A0815',
+          via: '#581227',
+          to: '#0B0D14',
+          accent: '#F84464',
+          pattern: 'spotlight',
+        },
+        isFeatured: true,
+        isTrending: true,
+        badge: 'Admin Pick',
+      });
+      onCustomMoviesChanged([movie, ...customMovies]);
+      setTitle('');
+      setPosterImage('');
+      setDirector('');
+      setSynopsis('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add movie');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteAdminMovieApi(id);
+      onCustomMoviesChanged(customMovies.filter((m) => m.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete movie');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#11141E] border border-white/15 p-6 sm:p-7 shadow-2xl space-y-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-400">
+              <ShieldCheck className="w-3.5 h-3.5" /> Admin Dashboard
+            </p>
+            <h2 className="font-display text-2xl font-extrabold text-white mt-0.5">
+              CineDistrict Operations
+            </h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Live DB Stats */}
+        {stats && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10">
+              <div className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <IndianRupee className="w-3.5 h-3.5 text-emerald-400" /> Revenue
+              </div>
+              <div className="font-display text-xl font-black text-white mt-1">
+                ₹{stats.totalRevenue.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10">
+              <div className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <Ticket className="w-3.5 h-3.5 text-[#F84464]" /> Bookings
+              </div>
+              <div className="font-display text-xl font-black text-white mt-1">
+                {stats.totalBookings}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10">
+              <div className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <Users className="w-3.5 h-3.5 text-sky-400" /> Users
+              </div>
+              <div className="font-display text-xl font-black text-white mt-1">
+                {stats.totalUsers}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10">
+              <div className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5 text-amber-400" /> Live Seat Locks
+              </div>
+              <div className="font-display text-xl font-black text-white mt-1">
+                {stats.activeLocks}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add Custom Movie Form */}
+        <form onSubmit={handleAddMovie} className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+          <h3 className="font-display text-sm font-bold text-white flex items-center gap-1.5">
+            <Plus className="w-4 h-4 text-[#F84464]" /> Publish New Movie to Database
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Movie Title"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as Language)}
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={director}
+              onChange={(e) => setDirector(e.target.value)}
+              placeholder="Director (optional)"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+            <input
+              type="url"
+              value={posterImage}
+              onChange={(e) => setPosterImage(e.target.value)}
+              placeholder="Poster Image URL (optional)"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+          </div>
+          <input
+            type="text"
+            value={synopsis}
+            onChange={(e) => setSynopsis(e.target.value)}
+            placeholder="Short synopsis (optional)"
+            className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-4 py-2 rounded-xl bg-[#F84464] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
+          >
+            {saving ? 'Saving...' : 'Add Movie'}
+          </button>
+        </form>
+
+        {/* Custom Movies List */}
+        {customMovies.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+              Admin-Added Movies ({customMovies.length})
+            </h3>
+            <div className="space-y-2">
+              {customMovies.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-sm"
+                >
+                  <div>
+                    <span className="font-bold text-white">{m.title}</span>
+                    <span className="text-xs text-zinc-400 ml-2">({m.language})</span>
+                  </div>
+                  <button
+                    onClick={() => handleDelete(m.id)}
+                    className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
+                    aria-label="Delete movie"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Recent Bookings Table */}
+        {stats && stats.recentBookings.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+              Recent Server Bookings
+            </h3>
+            <div className="space-y-1.5 max-h-44 overflow-y-auto">
+              {stats.recentBookings.map((b) => (
+                <div
+                  key={b.booking_id}
+                  className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white/[0.02] border border-white/[0.07] text-xs"
+                >
+                  <div className="truncate">
+                    <span className="font-mono text-amber-300 mr-2">{b.booking_id}</span>
+                    <span className="font-semibold text-white">{b.movie_title}</span>
+                    <span className="text-zinc-400 ml-2">• {b.theatre_name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-bold text-white">₹{b.total_amount}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                        b.status === 'CONFIRMED'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-zinc-700 text-zinc-300'
+                      }`}
+                    >
+                      {b.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -5,18 +5,59 @@ function optimizeImdbPoster(url: string): string {
   return url.replace(/\._V1_.*\.(jpg|jpeg|png)$/i, '._V1_UX500_.$1');
 }
 
+function normalizePosterTitle(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
 async function fetchWikipediaPoster(title: string): Promise<string | null> {
   try {
     const q = encodeURIComponent(`${title.trim()} film`);
-    const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=5&prop=pageimages&pilicense=any&pithumbsize=500&format=json&origin=*`;
+    const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=6&prop=pageimages|extracts&pilicense=any&exintro=1&explaintext=1&pithumbsize=500&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      query?: { pages?: Record<string, { title?: string; thumbnail?: { source?: string } }> };
+      query?: {
+        pages?: Record<
+          string,
+          { title?: string; pageimage?: string; extract?: string; thumbnail?: { source?: string } }
+        >;
+      };
     };
     const pages = Object.values(data.query?.pages || {});
-    const withThumb = pages.find((p) => p.thumbnail?.source);
-    return withThumb?.thumbnail?.source || null;
+    const normTarget = normalizePosterTitle(title);
+    const normBase = normalizePosterTitle(title.split(':')[0]);
+
+    const filmPage = pages.find((p) => {
+      if (!p.thumbnail?.source) return false;
+      const pageTitle = (p.title || '').toLowerCase();
+      const cleanPageTitle = normalizePosterTitle(pageTitle);
+      if (cleanPageTitle !== normTarget && cleanPageTitle !== normBase) return false;
+
+      const firstLine = (p.extract || '').trim().split('\n')[0].slice(0, 260).toLowerCase();
+      if (
+        /\b(actor|actress|director|filmmaker|screenwriter|producer|composer|cinematographer|singer|musician|model|politician|born\s+\d{4})\b/i.test(
+          firstLine
+        )
+      ) {
+        return false;
+      }
+
+      const imgName = `${p.pageimage || ''} ${p.thumbnail.source}`.toLowerCase();
+      if (
+        /(cropped|portrait|awards|festival|premiere|launch|press|interview|event|snapped|promoting|actor|actress|director|headshot)/i.test(
+          imgName
+        )
+      ) {
+        return false;
+      }
+
+      return /\b(film|movie|motion picture)\b/i.test(firstLine) || /\(film\)/i.test(pageTitle);
+    });
+
+    return filmPage?.thumbnail?.source || null;
   } catch {
     return null;
   }
@@ -27,16 +68,44 @@ async function fetchImdbPoster(title: string): Promise<string | null> {
     const clean = title.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
     if (clean.length < 2) return null;
     const res = await fetch(
-      `https://v3.sg.media-amazon.com/suggestion/x/${encodeURIComponent(clean)}.json`
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(clean)}.json`
     );
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      d?: { l?: string; qid?: string; q?: string; i?: { imageUrl?: string } }[];
+      d?: { id?: string; l?: string; y?: number; qid?: string; q?: string; i?: { imageUrl?: string } }[];
     };
-    const match = (data.d || []).find(
-      (item) => item.i?.imageUrl && (item.qid === 'movie' || item.q === 'feature' || item.l)
-    );
-    return match?.i?.imageUrl ? optimizeImdbPoster(match.i.imageUrl) : null;
+    const normTarget = normalizePosterTitle(title);
+    const normBase = normalizePosterTitle(title.split(':')[0]);
+    const candidates = (data.d || []).filter((item) => {
+      if (!item.id?.startsWith('tt') || !item.i?.imageUrl) return false;
+      if (item.qid !== 'movie' && item.q !== 'feature') return false;
+      const itemNorm = normalizePosterTitle(item.l || '');
+      return itemNorm === normTarget || itemNorm === normBase;
+    });
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => (b.y || 0) - (a.y || 0));
+    return candidates[0].i?.imageUrl ? optimizeImdbPoster(candidates[0].i.imageUrl) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchItunesPoster(title: string): Promise<string | null> {
+  try {
+    const q = encodeURIComponent(title.trim());
+    const res = await fetch(`https://itunes.apple.com/search?term=${q}&entity=movie&limit=5`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      results?: { trackName?: string; artworkUrl100?: string }[];
+    };
+    const normTarget = normalizePosterTitle(title);
+    const normBase = normalizePosterTitle(title.split(':')[0]);
+    const match = (data.results || []).find((r) => {
+      if (!r.artworkUrl100 || !r.trackName) return false;
+      const tn = normalizePosterTitle(r.trackName);
+      return tn === normTarget || tn === normBase;
+    });
+    return match?.artworkUrl100 ? match.artworkUrl100.replace(/\/\d+x\d+bb\./i, '/600x900bb.') : null;
   } catch {
     return null;
   }
@@ -44,7 +113,7 @@ async function fetchImdbPoster(title: string): Promise<string | null> {
 
 /**
  * Resolves a working poster URL for a movie when its primary posterImage is missing or fails to load.
- * When `requireCors` is true (for WebGL CanvasTexture), prioritizes Wikipedia thumbnails which support CORS.
+ * When `requireCors` is true (for WebGL CanvasTexture), prioritizes Wikipedia thumbnails and falls back to /api/poster-proxy.
  */
 export function resolveMoviePoster(title: string, requireCors = false): Promise<string | null> {
   const cacheKey = `${requireCors ? 'cors:' : ''}${title.toLowerCase().trim()}`;
@@ -60,12 +129,21 @@ export function resolveMoviePoster(title: string, requireCors = false): Promise<
       posterCache.set(cacheKey, wikiUrl);
       return wikiUrl;
     }
-    if (!requireCors) {
-      const imdbUrl = await fetchImdbPoster(title);
-      if (imdbUrl) {
-        posterCache.set(cacheKey, imdbUrl);
-        return imdbUrl;
-      }
+    const imdbUrl = await fetchImdbPoster(title);
+    if (imdbUrl) {
+      const finalUrl = requireCors
+        ? `/api/poster-proxy?url=${encodeURIComponent(imdbUrl)}`
+        : imdbUrl;
+      posterCache.set(cacheKey, finalUrl);
+      return finalUrl;
+    }
+    const itunesUrl = await fetchItunesPoster(title);
+    if (itunesUrl) {
+      const finalUrl = requireCors
+        ? `/api/poster-proxy?url=${encodeURIComponent(itunesUrl)}`
+        : itunesUrl;
+      posterCache.set(cacheKey, finalUrl);
+      return finalUrl;
     }
     return null;
   })().finally(() => {
@@ -73,5 +151,80 @@ export function resolveMoviePoster(title: string, requireCors = false): Promise<
   });
 
   inflightCache.set(cacheKey, task);
+  return task;
+}
+
+const castPhotoCache = new Map<string, string>();
+const castInflightCache = new Map<string, Promise<string | null>>();
+
+async function fetchImdbPersonPhoto(name: string): Promise<string | null> {
+  try {
+    const clean = name.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
+    if (clean.length < 2) return null;
+    const res = await fetch(
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(clean)}.json`
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      d?: { id?: string; i?: { imageUrl?: string } }[];
+    };
+    const match = (data.d || []).find(
+      (item) => item.id?.startsWith('nm') && item.i?.imageUrl
+    );
+    return match?.i?.imageUrl
+      ? match.i.imageUrl.replace(/\._V1_.*\.(jpg|jpeg|png)$/i, '._V1_UX220_.$1')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikipediaPersonPhoto(name: string): Promise<string | null> {
+  try {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+      name.trim()
+    )}&redirects=1&prop=pageimages&pilicense=any&pithumbsize=220&format=json&origin=*`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+    };
+    const pages = Object.values(data.query?.pages || {});
+    const withThumb = pages.find((p) => p.thumbnail?.source);
+    return withThumb?.thumbnail?.source || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a portrait/headshot photo URL for a cast member using IMDb and Wikipedia.
+ */
+export function resolveCastPhoto(name: string): Promise<string | null> {
+  const key = name.toLowerCase().trim();
+  if (!key) return Promise.resolve(null);
+  const cached = castPhotoCache.get(key);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = castInflightCache.get(key);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const imdbUrl = await fetchImdbPersonPhoto(name);
+    if (imdbUrl) {
+      castPhotoCache.set(key, imdbUrl);
+      return imdbUrl;
+    }
+    const wikiUrl = await fetchWikipediaPersonPhoto(name);
+    if (wikiUrl) {
+      castPhotoCache.set(key, wikiUrl);
+      return wikiUrl;
+    }
+    return null;
+  })().finally(() => {
+    castInflightCache.delete(key);
+  });
+
+  castInflightCache.set(key, task);
   return task;
 }

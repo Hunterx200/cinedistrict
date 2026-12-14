@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Movie, MovieReview } from '../types/cinema';
+import { CastMember, Movie, MovieReview } from '../types/cinema';
 import { PosterArtwork } from './PosterArtwork';
+import { resolveCastPhoto } from '../services/posterResolver';
+import { fetchReviewsApi, postReviewApi } from '../services/api';
 import {
   ArrowLeft,
   Calendar,
@@ -16,6 +18,51 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+
+const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
+  const [src, setSrc] = useState<string | null>(actor.photoUrl || null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setSrc(actor.photoUrl || null);
+    setFailed(false);
+    if (!actor.photoUrl) {
+      let cancelled = false;
+      resolveCastPhoto(actor.name).then((url) => {
+        if (!cancelled && url) {
+          setSrc(url);
+          setFailed(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [actor.name, actor.photoUrl]);
+
+  return (
+    <div
+      className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center font-bold text-xs text-white shrink-0"
+      style={{
+        backgroundColor: `${actor.accentColor}33`,
+        border: `1px solid ${actor.accentColor}66`,
+      }}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={actor.name}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover object-top"
+        />
+      ) : (
+        actor.initials
+      )}
+    </div>
+  );
+};
 
 interface MoviePageProps {
   movie: Movie;
@@ -59,6 +106,22 @@ export const MoviePage: React.FC<MoviePageProps> = ({
       return DEFAULT_REVIEWS;
     }
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchReviewsApi(movie.id)
+      .then(({ reviews: serverReviews }) => {
+        if (!cancelled && serverReviews.length > 0) {
+          setReviews(serverReviews);
+        }
+      })
+      .catch(() => {
+        // Keep local/default fallback reviews
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [movie.id]);
   const [authorInput, setAuthorInput] = useState('');
   const [ratingInput, setRatingInput] = useState(9);
   const [commentInput, setCommentInput] = useState('');
@@ -96,23 +159,36 @@ export const MoviePage: React.FC<MoviePageProps> = ({
     }
   };
 
-  const handleAddReview = (e: React.FormEvent) => {
+  const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentInput.trim()) return;
-    const nextReview: MovieReview = {
-      id: `rev-${Date.now()}`,
-      author: authorInput.trim() || 'Movie Buff',
-      rating: ratingInput,
-      comment: commentInput.trim(),
-      createdAt: 'Just now',
-    };
-    const updated = [nextReview, ...reviews];
-    setReviews(updated);
+    const authorName = authorInput.trim() || 'Movie Buff';
+    const commentText = commentInput.trim();
+    const ratingVal = ratingInput;
     setCommentInput('');
+
     try {
-      localStorage.setItem(`cinedistrict_reviews_${movie.id}`, JSON.stringify(updated));
+      const { review } = await postReviewApi(movie.id, {
+        author: authorName,
+        rating: ratingVal,
+        comment: commentText,
+      });
+      setReviews((prev) => [review, ...prev]);
     } catch {
-      // ignore storage errors
+      const nextReview: MovieReview = {
+        id: `rev-${Date.now()}`,
+        author: authorName,
+        rating: ratingVal,
+        comment: commentText,
+        createdAt: 'Just now',
+      };
+      const updated = [nextReview, ...reviews];
+      setReviews(updated);
+      try {
+        localStorage.setItem(`cinedistrict_reviews_${movie.id}`, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
     }
   };
 
@@ -346,15 +422,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
                     key={actor.name}
                     className="flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08]"
                   >
-                    <div
-                      className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0"
-                      style={{
-                        backgroundColor: `${actor.accentColor}33`,
-                        border: `1px solid ${actor.accentColor}66`,
-                      }}
-                    >
-                      {actor.initials}
-                    </div>
+                    <CastAvatar actor={actor} />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-white truncate">{actor.name}</p>
                       <p className="text-xs text-zinc-400 truncate">as {actor.role}</p>

@@ -19,6 +19,20 @@ import { ShowtimeSelector } from './components/ShowtimeSelector';
 import { SeatSelectionView } from './components/SeatSelectionView';
 import { MyBookingsModal } from './components/MyBookingsModal';
 import { OffersModal } from './components/OffersModal';
+import { AuthModal } from './components/AuthModal';
+import { AdminModal } from './components/AdminModal';
+import {
+  AuthUser,
+  cancelBookingApi,
+  fetchBookingsApi,
+  fetchCurrentUserApi,
+  fetchCustomMoviesApi,
+  fetchLiveCatalogFromServerApi,
+  fetchWatchlistApi,
+  getAuthToken,
+  setAuthToken,
+  toggleWatchlistApi,
+} from './services/api';
 import { Film, Sparkles, SlidersHorizontal, Heart, ChevronRight } from 'lucide-react';
 
 export function App() {
@@ -32,6 +46,10 @@ export function App() {
   const [onlyWatchlist, setOnlyWatchlist] = useState(false);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [isOffersOpen, setIsOffersOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [customMovies, setCustomMovies] = useState<Movie[]>([]);
   const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cinedistrict_theme') === 'light';
@@ -49,11 +67,38 @@ export function App() {
     }
   }, [isLightTheme]);
 
+  const CATALOG_CACHE_KEY = 'cinedistrict_catalog_cache_v5';
+  const CATALOG_CACHE_TTL_MS = 30 * 60 * 1000;
+
+  const readCachedCatalog = (): { movies: Movie[]; isLive: boolean } | null => {
+    try {
+      const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { ts?: number; movies?: Movie[]; isLive?: boolean };
+      if (
+        parsed.ts &&
+        Date.now() - parsed.ts < CATALOG_CACHE_TTL_MS &&
+        Array.isArray(parsed.movies) &&
+        parsed.movies.length > 0
+      ) {
+        return { movies: parsed.movies, isLive: Boolean(parsed.isLive) };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  };
+
+  const cachedCatalog = useMemo(() => readCachedCatalog(), []);
+
   // Live TMDB / Trending Catalog + Global Search State (falls back cleanly to MOVIES)
   const [catalogMovies, setCatalogMovies] = useState<Movie[]>(() =>
-    sortMoviesByTrending(MOVIES)
+    cachedCatalog ? cachedCatalog.movies : sortMoviesByTrending(MOVIES)
   );
-  const [isLiveCatalog, setIsLiveCatalog] = useState(false);
+  const [isLiveCatalog, setIsLiveCatalog] = useState<boolean>(() =>
+    cachedCatalog ? cachedCatalog.isLive : false
+  );
+  const [isCatalogReady, setIsCatalogReady] = useState<boolean>(() => Boolean(cachedCatalog));
   const [remoteSearchResults, setRemoteSearchResults] = useState<Movie[]>([]);
   const [isSearchingRemote, setIsSearchingRemote] = useState(false);
 
@@ -74,13 +119,25 @@ export function App() {
     }
   }, [watchlist]);
 
-  // Fetch live multi-language catalog & trending order (TMDB if configured, otherwise zero-key iTunes + Wikipedia)
+  // Fetch live multi-language catalog & custom admin movies in ONE combined pass (no double-flash on refresh)
   useEffect(() => {
     let cancelled = false;
-    if (hasTmdbConfig()) {
-      fetchLiveCatalog()
-        .then((live) => {
-          if (!cancelled && live.length > 0) {
+
+    const loadBaseCatalog = async (): Promise<{ movies: Movie[]; isLive: boolean }> => {
+      // 1. Prefer server-cached auto-refreshing catalog (zero-flash, updates every 6h automatically)
+      try {
+        const serverCatalog = await fetchLiveCatalogFromServerApi();
+        if (serverCatalog.movies && serverCatalog.movies.length > 0) {
+          return { movies: serverCatalog.movies, isLive: serverCatalog.isLive };
+        }
+      } catch {
+        // Fallback to direct client fetch if running without backend
+      }
+
+      if (hasTmdbConfig()) {
+        try {
+          const live = await fetchLiveCatalog();
+          if (live.length > 0) {
             const tmdbRankMap = new Map<string, number>();
             live.forEach((m, idx) => {
               if (m.isTrending) {
@@ -88,21 +145,52 @@ export function App() {
                 if (key && !tmdbRankMap.has(key)) tmdbRankMap.set(key, idx);
               }
             });
-            setCatalogMovies(sortMoviesByTrending(live, undefined, tmdbRankMap));
-            setIsLiveCatalog(true);
+            return { movies: sortMoviesByTrending(live, undefined, tmdbRankMap), isLive: true };
           }
-        })
-        .catch(() => {
-          // Keep trending-sorted built-in MOVIES fallback on error
-        });
-    } else {
-      fetchLiveTrendingOrder(MOVIES).then(({ movies: ranked, isLive }) => {
-        if (!cancelled) {
-          setCatalogMovies(ranked);
-          if (isLive) setIsLiveCatalog(true);
+        } catch {
+          // fallback below
         }
-      });
-    }
+      }
+      return fetchLiveTrendingOrder(MOVIES);
+    };
+
+    const timeoutFallback = new Promise<void>((resolve) => setTimeout(resolve, 2500));
+
+    Promise.race([
+      Promise.all([
+        loadBaseCatalog(),
+        fetchCustomMoviesApi().catch(() => ({ movies: [] as Movie[] })),
+      ]).then(([base, customRes]) => {
+        if (cancelled) return;
+        const custom = customRes.movies || [];
+        setCustomMovies(custom);
+
+        const existingIds = new Set(base.movies.map((m) => m.id));
+        const uniqueCustom = custom.filter((m) => !existingIds.has(m.id));
+        const finalMovies = [...uniqueCustom, ...base.movies];
+
+        setCatalogMovies((prev) => {
+          const prevSig = prev.map((m) => m.id).join(',');
+          const nextSig = finalMovies.map((m) => m.id).join(',');
+          return prevSig === nextSig ? prev : finalMovies;
+        });
+        setIsLiveCatalog(base.isLive);
+        setIsCatalogReady(true);
+
+        try {
+          localStorage.setItem(
+            CATALOG_CACHE_KEY,
+            JSON.stringify({ ts: Date.now(), movies: finalMovies, isLive: base.isLive })
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }),
+      timeoutFallback.then(() => {
+        if (!cancelled) setIsCatalogReady(true);
+      }),
+    ]);
+
     return () => {
       cancelled = true;
     };
@@ -149,7 +237,34 @@ export function App() {
     setWatchlist((prev) =>
       prev.includes(movieId) ? prev.filter((id) => id !== movieId) : [...prev, movieId]
     );
+    if (user) {
+      toggleWatchlistApi(movieId)
+        .then(({ movieIds }) => setWatchlist(movieIds))
+        .catch(() => {});
+    }
   };
+
+  // Restore auth session on boot
+  useEffect(() => {
+    if (getAuthToken()) {
+      fetchCurrentUserApi()
+        .then(({ user: me }) => setUser(me))
+        .catch(() => setAuthToken(null));
+    }
+  }, []);
+
+  // Sync user watchlist & bookings when logged in
+  useEffect(() => {
+    if (!user) return;
+    fetchWatchlistApi()
+      .then(({ movieIds }) => setWatchlist(movieIds))
+      .catch(() => {});
+    fetchBookingsApi()
+      .then(({ bookings: serverBookings }) => {
+        if (serverBookings.length > 0) setBookings(serverBookings);
+      })
+      .catch(() => {});
+  }, [user]);
 
   // Navigation & Modals
   const [detailMovie, setDetailMovie] = useState<Movie | null>(null);
@@ -296,6 +411,21 @@ export function App() {
 
   const handleCancelBooking = (bookingId: string) => {
     setBookings((prev) => prev.filter((b) => b.bookingId !== bookingId));
+    cancelBookingApi(bookingId).catch(() => {});
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setUser(null);
+    setIsAdminOpen(false);
+  };
+
+  const handleCustomMoviesChanged = (updatedCustom: Movie[]) => {
+    setCustomMovies(updatedCustom);
+    setCatalogMovies((prev) => {
+      const nonCustom = prev.filter((m) => !m.id.startsWith('custom-'));
+      return [...updatedCustom, ...nonCustom];
+    });
   };
 
   return (
@@ -321,6 +451,10 @@ export function App() {
         onResetHome={handleResetHome}
         isLightTheme={isLightTheme}
         onToggleTheme={() => setIsLightTheme((prev) => !prev)}
+        user={user}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onLogout={handleLogout}
+        onOpenAdmin={() => setIsAdminOpen(true)}
       />
 
       {detailMovie && !bookingMovie ? (
@@ -358,34 +492,42 @@ export function App() {
           <div className="space-y-10">
             {/* Hero Spotlight */}
             {!searchQuery && selectedLanguage === 'All' && (
-              <HeroSpotlight
-                featuredMovies={featuredMovies}
-                onBookMovie={handleBookMovie}
-                onOpenMovie={handleOpenMovie}
-              />
+              isCatalogReady ? (
+                <HeroSpotlight
+                  featuredMovies={featuredMovies}
+                  onBookMovie={handleBookMovie}
+                  onOpenMovie={handleOpenMovie}
+                />
+              ) : (
+                <div className="rounded-3xl border border-white/10 bg-[#06080E] h-[calc(100svh-6rem)] min-h-[480px] sm:h-[560px] flex flex-col items-center justify-center gap-3 text-zinc-400">
+                  <div className="w-9 h-9 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
+                  <p className="text-xs uppercase tracking-[0.2em]">Loading Spotlight...</p>
+                </div>
+              )
             )}
 
             {/* Language Filter Bar */}
             <section className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                  <h2 className="theme-heading font-display text-2xl sm:text-3xl font-extrabold text-white">
-                    Now showing in {selectedCity}
+                  <h2 className="theme-heading font-display text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2.5">
+                    <span className="w-1.5 h-7 rounded-full bg-gradient-to-b from-[#F84464] to-amber-400 shrink-0" />
+                    <span>Now showing in {selectedCity}</span>
                   </h2>
-                  <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-0.5">
+                  <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-1 pl-4">
                     Book tickets for movies running in theatres near you
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-xs">
                   {isLiveCatalog && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+                    <span className="theme-emerald-pill px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
                       Live Catalog
                     </span>
                   )}
-                  {isSearchingRemote && <span className="text-amber-300">Searching...</span>}
+                  {isSearchingRemote && <span className="text-amber-500 font-medium">Searching...</span>}
                   <button
                     onClick={() => setShowAllGrid((g) => !g)}
-                    className="inline-flex items-center gap-1 font-bold text-amber-400 hover:text-amber-300 cursor-pointer"
+                    className="theme-amber-link inline-flex items-center gap-1 font-bold text-amber-400 hover:text-amber-300 cursor-pointer"
                   >
                     <span>
                       {showAllGrid
@@ -534,7 +676,9 @@ export function App() {
             )}
 
             {/* District Experience Banner */}
-            <section className="theme-banner rounded-3xl bg-gradient-to-r from-[#1A1025] via-[#171321] to-[#11141E] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <section className="theme-banner relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#1E102B] via-[#171323] to-[#11141E] border border-white/15 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
+              <div className="pointer-events-none absolute -right-16 -top-16 w-56 h-56 rounded-full bg-[#F84464]/15 blur-3xl" />
+              <div className="pointer-events-none absolute left-1/3 -bottom-20 w-56 h-56 rounded-full bg-amber-400/10 blur-3xl" />
               <div className="space-y-1.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-500">
                   <Sparkles className="w-3.5 h-3.5" /> CineDistrict Pass
@@ -559,10 +703,11 @@ export function App() {
               <section className="space-y-5 pt-2">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                   <div>
-                    <h2 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white">
-                      Explore All Movies in {selectedCity}
+                    <h2 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2.5">
+                      <span className="w-1.5 h-6 rounded-full bg-gradient-to-b from-[#F84464] to-amber-400 shrink-0" />
+                      <span>Explore All Movies in {selectedCity}</span>
                     </h2>
-                    <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-0.5">
+                    <p className="theme-subtext text-xs sm:text-sm text-zinc-400 mt-1 pl-4">
                       Browse all {filteredMovies.length} movies playing across formats and languages
                     </p>
                   </div>
@@ -612,6 +757,17 @@ export function App() {
       <OffersModal
         isOpen={isOffersOpen}
         onClose={() => setIsOffersOpen(false)}
+      />
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onAuthSuccess={(u) => setUser(u)}
+      />
+      <AdminModal
+        isOpen={isAdminOpen}
+        onClose={() => setIsAdminOpen(false)}
+        customMovies={customMovies}
+        onCustomMoviesChanged={handleCustomMoviesChanged}
       />
     </div>
   );

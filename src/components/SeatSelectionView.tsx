@@ -6,6 +6,15 @@ import { findBestSeats, SeatCategoryFilter } from '../utils/bestSeats';
 import { TicketQrCode } from './TicketQrCode';
 import { downloadTicketPng } from '../utils/downloadTicket';
 import {
+  createBookingApi,
+  fetchShowSeatsApi,
+  getHolderId,
+  lockShowSeatsApi,
+  makeShowKey,
+  subscribeShowSeats,
+  unlockShowSeatsApi,
+} from '../services/api';
+import {
   ArrowLeft,
   ArrowRight,
   Box,
@@ -73,6 +82,52 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
   const [confirmedTicket, setConfirmedTicket] = useState<BookingRecord | null>(null);
   const [holdSeconds, setHoldSeconds] = useState<number>(300);
   const [copiedTicket, setCopiedTicket] = useState(false);
+  const [serverOccupied, setServerOccupied] = useState<Set<string>>(new Set());
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+
+  const showKey = useMemo(
+    () => makeShowKey(movie.id, theatre.id, showtime.id, dateLabel),
+    [movie.id, theatre.id, showtime.id, dateLabel]
+  );
+
+  // Live WebSocket + initial API sync for booked & locked seats
+  useEffect(() => {
+    const myHolder = getHolderId();
+    const applyServerState = (booked: string[], locks: { seatId: string; holderId: string }[]) => {
+      const next = new Set<string>(booked);
+      for (const l of locks) {
+        if (l.holderId !== myHolder) next.add(l.seatId);
+      }
+      setServerOccupied(next);
+    };
+
+    fetchShowSeatsApi(showKey)
+      .then((s) => applyServerState(s.bookedSeats, s.locks))
+      .catch(() => {});
+
+    const unsub = subscribeShowSeats(showKey, (s) => {
+      applyServerState(s.bookedSeats, s.locks);
+    });
+
+    return () => {
+      unsub();
+      unlockShowSeatsApi(showKey).catch(() => {});
+    };
+  }, [showKey]);
+
+  // Sync seat locks to backend whenever selection changes
+  useEffect(() => {
+    if (step === 'ticket') return;
+    if (selectedSeats.length === 0) {
+      unlockShowSeatsApi(showKey).catch(() => {});
+      return;
+    }
+    lockShowSeatsApi(showKey, selectedSeats).catch((err) => {
+      if (err instanceof Error && err.message) {
+        setBestSeatMsg(err.message);
+      }
+    });
+  }, [selectedSeats, showKey, step]);
 
   // 5-minute seat hold countdown during Snacks & Checkout
   useEffect(() => {
@@ -116,8 +171,9 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
         }
       });
     });
+    serverOccupied.forEach((s) => set.add(s));
     return set;
-  }, [showtime]);
+  }, [showtime, serverOccupied]);
 
   const getTierPrice = (basePrice: number) =>
     Math.round((basePrice * showtime.priceMultiplier) / 10) * 10;
@@ -192,38 +248,104 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
     }
   };
 
-  const handleConfirmPayment = () => {
-    const bookingId = `CD-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}`;
-    const record: BookingRecord = {
-      bookingId,
-      movieId: movie.id,
-      movieTitle: movie.title,
-      language: movie.language,
-      certification: movie.certification,
-      posterTheme: movie.posterTheme,
-      theatreName: theatre.name,
-      theatreArea: theatre.area,
-      city: theatre.city,
-      dateLabel,
-      showTime: showtime.time,
-      format: showtime.format,
-      screen: showtime.screen,
-      seats: [...selectedSeats].sort(),
-      snacks: snacksList,
-      ticketTotal,
-      snacksTotal,
-      convenienceFee,
-      discount,
-      grandTotal,
-      bookedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      paymentMethod,
-      cancellationAvailable: theatre.cancellationAvailable,
-    };
-    setConfirmedTicket(record);
-    onCompleteBooking(record);
-    setStep('ticket');
+  const handleConfirmPayment = async () => {
+    if (isSubmittingBooking) return;
+    setIsSubmittingBooking(true);
+    setBestSeatMsg('');
+
+    const snacksPayload = Object.entries(snackCounts)
+      .filter(([, qty]) => qty > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity }));
+
+    try {
+      const { booking } = await createBookingApi({
+        movieId: movie.id,
+        movieTitle: movie.title,
+        movieLanguage: movie.language,
+        movieCertification: movie.certification,
+        theatreId: theatre.id,
+        theatreName: theatre.name,
+        theatreCity: theatre.city,
+        showtimeId: showtime.id,
+        showTime: showtime.time,
+        showFormat: showtime.format,
+        priceMultiplier: showtime.priceMultiplier,
+        dateLabel,
+        seats: [...selectedSeats].sort(),
+        snacks: snacksPayload,
+        promoCode: appliedPromo || undefined,
+        paymentMethod,
+      });
+
+      const record: BookingRecord = {
+        bookingId: booking.bookingId,
+        movieId: movie.id,
+        movieTitle: movie.title,
+        language: movie.language,
+        certification: movie.certification,
+        posterTheme: movie.posterTheme,
+        theatreName: theatre.name,
+        theatreArea: theatre.area,
+        city: theatre.city,
+        dateLabel,
+        showTime: showtime.time,
+        format: showtime.format,
+        screen: showtime.screen,
+        seats: [...selectedSeats].sort(),
+        snacks: snacksList,
+        ticketTotal: booking.ticketTotal ?? ticketTotal,
+        snacksTotal: booking.snacksTotal ?? snacksTotal,
+        convenienceFee: booking.convenienceFee ?? convenienceFee,
+        discount: (booking as unknown as { discountAmount?: number }).discountAmount ?? discount,
+        grandTotal: (booking as unknown as { totalAmount?: number }).totalAmount ?? grandTotal,
+        bookedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        paymentMethod,
+        cancellationAvailable: theatre.cancellationAvailable,
+      };
+      setConfirmedTicket(record);
+      onCompleteBooking(record);
+      setStep('ticket');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('seat') || msg.toLowerCase().includes('conflict')) {
+        setBestSeatMsg(msg);
+        setStep('seats');
+      } else {
+        const bookingId = `CD-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.floor(
+          1000 + Math.random() * 9000
+        )}`;
+        const record: BookingRecord = {
+          bookingId,
+          movieId: movie.id,
+          movieTitle: movie.title,
+          language: movie.language,
+          certification: movie.certification,
+          posterTheme: movie.posterTheme,
+          theatreName: theatre.name,
+          theatreArea: theatre.area,
+          city: theatre.city,
+          dateLabel,
+          showTime: showtime.time,
+          format: showtime.format,
+          screen: showtime.screen,
+          seats: [...selectedSeats].sort(),
+          snacks: snacksList,
+          ticketTotal,
+          snacksTotal,
+          convenienceFee,
+          discount,
+          grandTotal,
+          bookedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          paymentMethod,
+          cancellationAvailable: theatre.cancellationAvailable,
+        };
+        setConfirmedTicket(record);
+        onCompleteBooking(record);
+        setStep('ticket');
+      }
+    } finally {
+      setIsSubmittingBooking(false);
+    }
   };
 
   // ==================== TICKET CONFIRMATION VIEW ====================
@@ -1052,18 +1174,18 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
               </div>
 
               <button
-                disabled={selectedSeats.length === 0}
+                disabled={selectedSeats.length === 0 || occupiedSeats.size >= 108}
                 onClick={() => {
                   setHoldSeconds(300);
                   setStep('snacks');
                 }}
                 className={`w-full py-3 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                  selectedSeats.length > 0
+                  selectedSeats.length > 0 && occupiedSeats.size < 108
                     ? 'bg-gradient-to-r from-[#F84464] to-[#E12D4E] hover:brightness-110 text-white shadow-lg shadow-[#F84464]/25 cursor-pointer'
                     : 'bg-white/[0.06] text-zinc-500 cursor-not-allowed'
                 }`}
               >
-                Continue • Add Snacks
+                {occupiedSeats.size >= 108 ? 'Housefull • Sold Out' : 'Continue • Add Snacks'}
               </button>
             </div>
           </aside>

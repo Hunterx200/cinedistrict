@@ -103,9 +103,18 @@ function mapItunesEntryToMovie(
   };
 }
 
+function getReleaseYearScore(releaseDate: string): number {
+  const match = releaseDate.match(/\b(20\d{2})\b/);
+  if (match) return parseInt(match[1], 10) * 100_000;
+  if (/now|trending|featured|upcoming|diwali|2026|2027/i.test(releaseDate)) return 2026 * 100_000;
+  return 2022 * 100_000;
+}
+
 /**
- * Sorts movies so whichever is trending highest comes first (#1 in Hero Ring & 01 in Now Showing).
- * Live chart ranks and live Wikipedia view counts take priority over static catalog scores.
+ * Sorts movies strictly in 1st, 2nd, 3rd sequence:
+ * 1. Live chart rank (#1, #2, #3...) in exact order
+ * 2. Live Wikipedia views
+ * 3. Newest releases & trending catalog titles
  */
 export function sortMoviesByTrending(
   movies: Movie[],
@@ -114,21 +123,24 @@ export function sortMoviesByTrending(
 ): Movie[] {
   const scored = movies.map((m, idx) => {
     const base =
+      getReleaseYearScore(m.releaseDate) +
       (m.isTrending ? 500_000 : 0) +
       (m.isFeatured ? 120_000 : 0) +
-      m.rating * 35_000 +
-      parseVotesCount(m.votes);
+      m.rating * 10_000 +
+      Math.min(100_000, parseVotesCount(m.votes) * 0.1);
 
     const key = normalizeTitle(m.title.split(':')[0]);
     const fullKey = normalizeTitle(m.title);
     const liveViews = liveViewsMap?.get(fullKey) || liveViewsMap?.get(key) || 0;
     const liveRank = liveRankMap?.get(fullKey) ?? liveRankMap?.get(key);
-    const rankBoost = liveRank !== undefined ? 2_500_000 + Math.max(0, 40 - liveRank) * 60_000 : 0;
-    const viewsBoost = liveViews > 0 ? 1_200_000 + liveViews * 50 : 0;
+
+    // Dominant tier weights so #1, #2, #3 live sequence is NEVER overridden by static votes
+    const rankBoost = liveRank !== undefined ? 100_000_000 - liveRank * 1_000_000 : 0;
+    const viewsBoost = liveViews > 0 ? 10_000_000 + liveViews * 10 : 0;
 
     return {
       movie: m,
-      score: base + rankBoost + viewsBoost,
+      score: rankBoost + viewsBoost + base,
       hasLiveSignal: liveRank !== undefined || liveViews > 0,
       idx,
     };
@@ -136,23 +148,66 @@ export function sortMoviesByTrending(
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
 
-  return scored.map((entry, rank) => ({
+  const rankedPool = scored.map((entry) => ({
     ...entry.movie,
-    isFeatured: rank < 8 ? true : entry.movie.isFeatured,
-    isTrending: rank < 5 || entry.hasLiveSignal ? true : entry.movie.isTrending,
-    badge:
-      rank === 0
-        ? '🔥 Trending #1'
-        : rank < 3 && entry.hasLiveSignal
-          ? `🔥 Trending #${rank + 1}`
-          : entry.movie.badge,
+    hasLiveSignal: entry.hasLiveSignal,
   }));
+
+  // Sequence: 3 Hindi/Pan-Indian movies followed by 1 slot alternating Bengali & English
+  // (keeps Hindi/Indian movies at 3 parts and Bengali + English sharing the 1-part spotlight slot)
+  const mainIndianQueue = rankedPool.filter(
+    (m) => m.language !== 'English' && m.language !== 'Bengali'
+  );
+  const bengaliQueue = rankedPool.filter((m) => m.language === 'Bengali');
+  const maxEnglish = Math.max(2, Math.floor((mainIndianQueue.length + bengaliQueue.length) / 3));
+  const englishQueue = rankedPool.filter((m) => m.language === 'English').slice(0, maxEnglish);
+  const interleaved: typeof rankedPool = [];
+
+  let mIdx = 0;
+  let bIdx = 0;
+  let eIdx = 0;
+  let preferBengali = true;
+
+  while (mIdx < mainIndianQueue.length || bIdx < bengaliQueue.length || eIdx < englishQueue.length) {
+    for (let k = 0; k < 3 && mIdx < mainIndianQueue.length; k++) {
+      interleaved.push(mainIndianQueue[mIdx++]);
+    }
+
+    if (preferBengali) {
+      if (bIdx < bengaliQueue.length) {
+        interleaved.push(bengaliQueue[bIdx++]);
+      } else if (eIdx < englishQueue.length) {
+        interleaved.push(englishQueue[eIdx++]);
+      }
+    } else {
+      if (eIdx < englishQueue.length) {
+        interleaved.push(englishQueue[eIdx++]);
+      } else if (bIdx < bengaliQueue.length) {
+        interleaved.push(bengaliQueue[bIdx++]);
+      }
+    }
+    preferBengali = !preferBengali;
+  }
+
+  return interleaved.map((movie, rank) => {
+    const { hasLiveSignal, ...cleanMovie } = movie;
+    return {
+      ...cleanMovie,
+      // Top 8 (6 Indian + 2 English) are the Hero Spotlight featured trending & new releases
+      isFeatured: rank < 8,
+      isTrending: rank < 8 || hasLiveSignal ? true : cleanMovie.isTrending,
+      badge:
+        rank < 3
+          ? `🔥 #${rank + 1} Trending`
+          : cleanMovie.badge,
+    };
+  });
 }
 
 async function fetchItunesTrending(): Promise<Movie[]> {
   const feeds = [
     'https://itunes.apple.com/in/rss/topmovies/limit=12/json',
-    'https://itunes.apple.com/us/rss/topmovies/limit=8/json',
+    'https://itunes.apple.com/us/rss/topmovies/limit=4/json',
   ];
   const results = await Promise.allSettled(
     feeds.map(async (url) => {
@@ -250,16 +305,24 @@ export async function fetchLiveTrendingOrder(
   const viewsMap = wikiRes.status === 'fulfilled' ? wikiRes.value : new Map<string, number>();
 
   const liveRankMap = new Map<string, number>();
-  const existingKeys = new Set(movies.map((m) => normalizeTitle(m.title)));
+  const existingKeys = new Set<string>();
+  for (const m of movies) {
+    const full = normalizeTitle(m.title);
+    const base = normalizeTitle(m.title.split(':')[0]);
+    if (full) existingKeys.add(full);
+    if (base && base.length >= 4) existingKeys.add(base);
+  }
   const newTrendingMovies: Movie[] = [];
 
   liveTrending.forEach((tm, idx) => {
     const key = normalizeTitle(tm.title);
+    const baseKey = normalizeTitle(tm.title.split(':')[0]);
     if (key && !liveRankMap.has(key)) {
       liveRankMap.set(key, idx);
     }
-    if (key && !existingKeys.has(key)) {
+    if (key && !existingKeys.has(key) && !(baseKey && existingKeys.has(baseKey))) {
       existingKeys.add(key);
+      if (baseKey && baseKey.length >= 4) existingKeys.add(baseKey);
       newTrendingMovies.push(tm);
     }
   });

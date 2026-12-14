@@ -19,7 +19,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   onToggleWatchlist,
 }) => {
   return (
-    <div className="theme-surface group flex flex-col rounded-2xl bg-[#11141E] border border-white/[0.07] hover:border-white/20 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/50">
+    <div className="theme-surface group flex flex-col rounded-2xl bg-[#11141E]/95 border border-white/[0.08] hover:border-[#F84464]/45 overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-14px_rgba(248,68,100,0.25)]">
       {/* Poster Container */}
       <div
         onClick={() => onSelectMovie(movie)}
@@ -55,15 +55,6 @@ export const MovieCard: React.FC<MovieCardProps> = ({
           </button>
         )}
 
-        {/* Rating strip at bottom of poster */}
-        <div className="absolute bottom-0 inset-x-0 z-20 px-3 py-2 bg-black/85 border-t border-white/10 flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1 font-bold text-white">
-            <Star className="w-3.5 h-3.5 fill-[#F84464] text-[#F84464]" />
-            {movie.rating}/10
-          </span>
-          <span className="text-zinc-400 font-medium">{movie.votes} Votes</span>
-        </div>
-
         {/* Hover Quick Play Overlay */}
         <div className="hidden sm:flex absolute inset-0 z-10 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center pointer-events-none">
           <div className="w-11 h-11 rounded-full bg-black/60 border border-white/25 flex items-center justify-center text-white">
@@ -73,7 +64,15 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       </div>
 
       {/* Card Body */}
-      <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+      <div className="p-3.5 flex flex-col flex-1 justify-between gap-2.5">
+        <div className="flex items-center justify-between text-xs pb-1.5 border-b border-white/[0.06]">
+          <span className="theme-heading inline-flex items-center gap-1 font-bold text-white">
+            <Star className="w-3.5 h-3.5 fill-[#F84464] text-[#F84464]" />
+            {movie.rating}/10
+          </span>
+          <span className="theme-subtext text-zinc-400 font-medium">{movie.votes} Votes</span>
+        </div>
+
         <div onClick={() => onSelectMovie(movie)} className="cursor-pointer">
           <h3 className="theme-heading font-display font-bold text-sm sm:text-base text-white line-clamp-1 group-hover:text-[#FF6B84] transition-colors">
             {movie.title}

@@ -8,6 +8,9 @@
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: #090B10;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(248, 68, 100, 0.12), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 85% 20%, rgba(245, 158, 11, 0.06), transparent 65%);
     color: #F4F4F5;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
@@ -23,12 +26,15 @@
 html.light-theme body,
 html.light-theme .theme-page {
   background-color: #F8FAFC;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(248, 68, 100, 0.07), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 20%, rgba(245, 158, 11, 0.05), transparent 65%);
   color: #0F172A;
 }
 
 html.light-theme .theme-navbar {
-  background-color: rgba(255, 255, 255, 0.94);
-  border-color: #E2E8F0;
+  background-color: rgba(255, 255, 255, 0.82);
+  border-color: rgba(226, 232, 240, 0.9);
   color: #0F172A;
 }
 
@@ -80,6 +86,26 @@ html.light-theme .theme-curve-text {
 
 html.light-theme .theme-curve-accent {
   fill: #D97706;
+}
+
+html.light-theme .theme-amber-pill {
+  background-color: #FEF3C7;
+  border-color: #FCD34D;
+  color: #B45309;
+}
+
+html.light-theme .theme-emerald-pill {
+  background-color: #D1FAE5;
+  border-color: #6EE7B7;
+  color: #047857;
+}
+
+html.light-theme .theme-amber-link {
+  color: #B45309;
+}
+
+html.light-theme .theme-amber-link:hover {
+  color: #92400E;
 }
 
 /* Custom sleek scrollbar */

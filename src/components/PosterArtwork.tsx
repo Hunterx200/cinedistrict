@@ -70,12 +70,12 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
           loading="lazy"
           decoding="async"
           onError={handleImageError}
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-contain"
         />
       )}
 
-      {/* Subtle top/bottom legibility gradient */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/75 pointer-events-none" />
+      {/* Subtle top legibility gradient (keeps full poster bottom completely visible) */}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-transparent pointer-events-none" />
 
       {/* Top Language & Certification Badges */}
       <div className="relative z-10 flex items-center justify-between p-2.5">

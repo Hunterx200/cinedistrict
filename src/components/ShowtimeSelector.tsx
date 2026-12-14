@@ -27,10 +27,13 @@ const getUpcomingDates = () => {
   return Array.from({ length: 6 }, (_, idx) => {
     const d = new Date(base);
     d.setDate(base.getDate() + idx);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
     return {
-      key: d.toISOString().slice(0, 10),
+      key: `${yyyy}-${mm}-${dd}`,
       day: idx === 0 ? 'TODAY' : idx === 1 ? 'TOM' : days[d.getDay()].toUpperCase(),
-      dateNum: String(d.getDate()).padStart(2, '0'),
+      dateNum: dd,
       month: months[d.getMonth()].toUpperCase(),
       label: `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`,
     };
@@ -50,12 +53,24 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
   const [timeSlotFilter, setTimeSlotFilter] = useState<'ALL' | 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT'>('ALL');
   const [maxPriceFilter, setMaxPriceFilter] = useState<'ALL' | 300 | 450>('ALL');
 
-  const getShowHour = (timeStr: string) => {
+  const parseShowMinutes = (timeStr: string) => {
     const [hm, ampm] = timeStr.split(' ');
-    let h = parseInt(hm.split(':')[0], 10);
+    const [hRaw, mRaw] = hm.split(':');
+    let h = parseInt(hRaw, 10);
+    const m = parseInt(mRaw || '0', 10);
     if (ampm === 'PM' && h !== 12) h += 12;
     if (ampm === 'AM' && h === 12) h = 0;
-    return h;
+    return h * 60 + m;
+  };
+
+  const getShowHour = (timeStr: string) => Math.floor(parseShowMinutes(timeStr) / 60);
+
+  const isShowUpcoming = (timeStr: string) => {
+    if (selectedDateIdx !== 0) return true;
+    const now = new Date();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    // Booking closes 30 minutes before the movie starts
+    return parseShowMinutes(timeStr) - nowMins > 30;
   };
 
   const matchesTimeFilter = (timeStr: string) => {
@@ -248,14 +263,46 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
         </div>
         <span className="inline-flex items-center gap-1.5 text-zinc-400">
           <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          Prices vary by screen format &amp; tier
+          Booking closes 30 mins before showtime
         </span>
       </div>
 
       {/* Theatres List */}
       <div className="space-y-4">
+        {cityTheatres.every(
+          (t) =>
+            t.showtimes.filter(
+              (s) =>
+                isShowUpcoming(s.time) &&
+                (selectedFormat === 'ALL' || s.format === selectedFormat) &&
+                matchesTimeFilter(s.time) &&
+                matchesPriceFilter(s.priceMultiplier)
+            ).length === 0
+        ) && (
+          <div className="rounded-2xl bg-[#11141E] border border-white/10 p-8 text-center space-y-3">
+            <p className="font-display text-base font-bold text-white">
+              {selectedDateIdx === 0
+                ? 'No upcoming shows remaining for today with the current filters'
+                : 'No shows match your selected filters'}
+            </p>
+            <p className="text-xs text-zinc-400">
+              {selectedDateIdx === 0
+                ? 'Booking closes 30 minutes before showtime. Check tomorrow’s schedule or clear filters.'
+                : 'Try changing the time slot, format, or price filter.'}
+            </p>
+            {selectedDateIdx === 0 && dates.length > 1 && (
+              <button
+                onClick={() => setSelectedDateIdx(1)}
+                className="px-4 py-2 rounded-xl bg-[#F84464] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
+              >
+                View Tomorrow&apos;s Shows ({dates[1].label})
+              </button>
+            )}
+          </div>
+        )}
         {cityTheatres.map((theatre) => {
           const filteredShows = theatre.showtimes.filter((s) => {
+            if (!isShowUpcoming(s.time)) return false;
             if (selectedFormat !== 'ALL' && s.format !== selectedFormat) return false;
             if (!matchesTimeFilter(s.time)) return false;
             if (!matchesPriceFilter(s.priceMultiplier)) return false;

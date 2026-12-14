@@ -62,7 +62,7 @@ interface TmdbDetailResponse extends TmdbMovieItem {
   tagline?: string;
   genres?: { id: number; name: string }[];
   credits?: {
-    cast?: { name: string; character?: string }[];
+    cast?: { name: string; character?: string; profile_path?: string | null }[];
     crew?: { name: string; job?: string }[];
   };
   videos?: {
@@ -249,6 +249,7 @@ export async function enrichTmdbMovie(movie: Movie): Promise<Movie> {
       role: c.character || 'Lead',
       initials: getInitials(c.name),
       accentColor: ACCENT_COLORS[idx % ACCENT_COLORS.length],
+      photoUrl: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : undefined,
     }));
 
     const ytVideos = (detail.videos?.results || []).filter(

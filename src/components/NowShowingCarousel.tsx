@@ -59,7 +59,7 @@ const CarouselPoster: React.FC<{ movie: Movie }> = ({ movie }) => {
           decoding="async"
           draggable={false}
           onError={handleError}
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-contain"
         />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center p-4 pb-24">
@@ -149,7 +149,7 @@ export const NowShowingCarousel: React.FC<NowShowingCarouselProps> = ({
       style={{ touchAction: 'pan-y' }}
     >
       {/* Curved Arch Card Stage */}
-      <div className="relative h-[370px] sm:h-[400px] flex items-center justify-center">
+      <div className="relative h-[440px] sm:h-[485px] flex items-center justify-center">
         {visibleSlots.map((slot) => {
           const rel = slot - frac; // continuous distance from center
           const movieIdx = (((baseIndex + slot) % count) + count) % count;
@@ -179,62 +179,65 @@ export const NowShowingCarousel: React.FC<NowShowingCarouselProps> = ({
                 if (dragRef.current.moved > 8) return;
                 onSelectMovie(movie);
               }}
-              className={`absolute w-[195px] sm:w-[225px] aspect-[2/3] rounded-2xl overflow-hidden bg-[#11141E] transition-shadow duration-200 cursor-pointer ${
+              className={`absolute w-[195px] sm:w-[225px] flex flex-col rounded-2xl overflow-hidden bg-[#11141E] transition-shadow duration-200 cursor-pointer ${
                 isCenter
                   ? 'border-2 border-white shadow-[0_20px_50px_rgba(0,0,0,0.85)]'
                   : 'border border-white/15 shadow-xl'
               }`}
             >
-              {/* Poster Image with Auto Fallback & Logo */}
-              <CarouselPoster movie={movie} />
+              {/* Full Uncovered Poster Image */}
+              <div className="relative w-full aspect-[2/3] overflow-hidden shrink-0">
+                <CarouselPoster movie={movie} />
 
-              {/* Legibility Gradient */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/45 pointer-events-none" />
+                {/* Subtle top legibility gradient */}
+                <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-transparent pointer-events-none" />
 
-              {/* Top Number Badge & Rating Pill */}
-              <div className="relative z-10 p-2.5 flex items-center justify-between">
-                <span className="w-7 h-7 rounded-full bg-black/80 border border-white/20 flex items-center justify-center text-[11px] font-extrabold text-white font-mono">
-                  {String(movieIdx + 1).padStart(2, '0')}
-                </span>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleWatchlist(movie.id);
-                    }}
-                    aria-label="Toggle watchlist"
-                    className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
-                      isSaved
-                        ? 'bg-[#F84464] border-[#FF6B84] text-white'
-                        : 'bg-black/75 border-white/15 text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <Heart className={`w-3 h-3 ${isSaved ? 'fill-white' : ''}`} />
-                  </button>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/80 border border-white/15 text-[10px] font-bold text-white">
-                    <Star className="w-2.5 h-2.5 fill-[#F84464] text-[#F84464]" />
-                    {movie.rating} • {movie.votes}
+                {/* Top Number Badge & Rating Pill */}
+                <div className="relative z-10 p-2.5 flex items-center justify-between">
+                  <span className="w-7 h-7 rounded-full bg-black/80 border border-white/20 flex items-center justify-center text-[11px] font-extrabold text-white font-mono">
+                    {String(movieIdx + 1).padStart(2, '0')}
                   </span>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleWatchlist(movie.id);
+                      }}
+                      aria-label="Toggle watchlist"
+                      className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                        isSaved
+                          ? 'bg-[#F84464] border-[#FF6B84] text-white'
+                          : 'bg-black/75 border-white/15 text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      <Heart className={`w-3 h-3 ${isSaved ? 'fill-white' : ''}`} />
+                    </button>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/80 border border-white/15 text-[10px] font-bold text-white">
+                      <Star className="w-2.5 h-2.5 fill-[#F84464] text-[#F84464]" />
+                      {movie.rating} • {movie.votes}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Bottom Title & Book Tickets CTA */}
-              <div className="absolute bottom-0 inset-x-0 z-10 p-3 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-200">
-                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-white">
-                    {movie.certification}
-                  </span>
-                  <span className="truncate text-zinc-300">
-                    {movie.genres.slice(0, 2).join(' / ')}
-                  </span>
+              {/* Title & Book Tickets CTA cleanly below poster */}
+              <div className="p-3 bg-[#11141E] border-t border-white/10 space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-200">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-white/15 text-white shrink-0">
+                      {movie.certification}
+                    </span>
+                    <span className="truncate text-zinc-300">
+                      {movie.genres.slice(0, 2).join(' / ')}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-amber-300 shrink-0">{movie.language}</span>
                 </div>
 
-                <h3 className="font-display font-black text-base sm:text-lg uppercase tracking-tight text-white leading-tight line-clamp-1">
+                <h3 className="font-display font-black text-sm sm:text-base uppercase tracking-tight text-white leading-tight line-clamp-1">
                   {movie.title}
                 </h3>
-
-                <p className="text-[11px] text-zinc-300 truncate">{movie.language}</p>
 
                 <button
                   onClick={(e) => {

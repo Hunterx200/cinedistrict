@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { City, Movie } from '../types/cinema';
-import { Clapperboard, MapPin, Mic, MicOff, Search, Ticket, X, ChevronDown, Sparkles, Star, Sun, Moon, User, LogOut, ShieldCheck } from 'lucide-react';
+import { Clapperboard, MapPin, Mic, MicOff, Search, Ticket, X, ChevronDown, BadgePercent, Star, Sun, Moon, User, ShieldCheck, Building2 } from 'lucide-react';
 import type { AuthUser } from '../services/api';
 
 interface SpeechRecognitionAlternativeLike {
@@ -45,8 +45,10 @@ interface NavbarProps {
   onToggleTheme: () => void;
   user: AuthUser | null;
   onOpenAuth: () => void;
-  onLogout: () => void;
+  onOpenProfile: () => void;
   onOpenAdmin: () => void;
+  onOpenCinemas: () => void;
+  isCinemasView?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -65,8 +67,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
   user,
   onOpenAuth,
-  onLogout,
+  onOpenProfile,
   onOpenAdmin,
+  onOpenCinemas,
+  isCinemasView = false,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -209,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     );
   };
   return (
-    <header className="theme-navbar sticky top-0 z-40 border-b border-white/10 bg-[#090B10]/80 backdrop-blur-xl transition-colors">
+    <header className="theme-navbar sticky top-0 z-40 border-b border-white/12 bg-[#0F131D]/82 backdrop-blur-xl transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
         {/* Brand */}
         <button
@@ -303,6 +307,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           <button
+            onClick={onOpenCinemas}
+            className={`md:hidden p-2 rounded-xl border cursor-pointer transition-colors ${
+              isCinemasView
+                ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
+                : 'theme-select bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-zinc-200'
+            }`}
+            aria-label="Browse cinemas"
+            title="Cinemas"
+          >
+            <Building2 className="w-4 h-4 text-[#F84464]" />
+          </button>
+
+          <button
             onClick={onOpenCityModal}
             className="md:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label={`Select city (${selectedCity})`}
@@ -324,7 +341,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="md:hidden p-2 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
             aria-label="Offers"
           >
-            <Sparkles className="w-4 h-4" />
+            <BadgePercent className="w-4 h-4" />
           </button>
 
           {/* Desktop Right Actions */}
@@ -337,11 +354,36 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isLightTheme ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
           </button>
           <button
+            onClick={onOpenCinemas}
+            className={`theme-select hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              isCinemasView
+                ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
+                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/10 text-zinc-200'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5 text-[#F84464]" />
+            <span>Cinemas</span>
+          </button>
+
+          <button
             onClick={onOpenOffers}
             className="theme-amber-pill hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/25 text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <BadgePercent className="w-3.5 h-3.5" />
             <span>Offers</span>
+          </button>
+
+          <button
+            onClick={onOpenCinemas}
+            className={`md:hidden p-2 rounded-xl border cursor-pointer transition-colors ${
+              isCinemasView
+                ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
+                : 'theme-select bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-zinc-200'
+            }`}
+            aria-label="Browse cinemas"
+            title="Cinemas"
+          >
+            <Building2 className="w-4 h-4 text-[#F84464]" />
           </button>
 
           <button
@@ -379,13 +421,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               )}
               <button
-                onClick={onLogout}
+                onClick={onOpenProfile}
                 className="theme-select inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer"
-                title={`Signed in as ${user.name} (Click to sign out)`}
+                title={`Profile & Preferences (${user.name})`}
               >
                 <User className="w-3.5 h-3.5 text-[#F84464]" />
                 <span className="hidden sm:inline max-w-[85px] truncate">{user.name.split(' ')[0]}</span>
-                <LogOut className="w-3 h-3 text-zinc-400" />
               </button>
             </div>
           ) : (

@@ -48,31 +48,45 @@ function getAvailabilityByHour(
   return { availability: 'available', occupiedSeed: 8 + Math.floor(r * 15) };
 }
 
-function getFormatPriceMultiplier(format: MovieFormat): number {
+function getFormatPriceMultiplier(format: MovieFormat, hour: number): number {
+  let baseMult = 1.0;
   switch (format) {
     case 'IMAX 2D':
-      return 1.45;
+      baseMult = 1.45;
+      break;
     case '4DX':
-      return 1.35;
+      baseMult = 1.35;
+      break;
     case 'ICE':
-      return 1.25;
+      baseMult = 1.25;
+      break;
     case 'Dolby Atmos':
-      return 1.15;
+      baseMult = 1.15;
+      break;
     default:
-      return 1.0;
+      baseMult = 1.0;
   }
+  // Morning shows are discounted; evening/night prime shows carry a small prime surcharge
+  if (hour < 12) return Number((baseMult * 0.85).toFixed(2));
+  if (hour >= 18) return Number((baseMult * 1.1).toFixed(2));
+  return baseMult;
 }
 
 /**
  * Deterministic showtime generator seeded by (movie + city + day).
  * Returns theatres in the city sorted by distance.
  */
-export function getShows(movie: Movie, city: City, dayKey: string): Theatre[] {
+export function getShows(
+  movie: Movie,
+  city: City,
+  dayKey: string,
+  theatresSource: Theatre[] = THEATRES
+): Theatre[] {
   const seed = hashString(`${movie.id}|${city}|${dayKey}`);
   const rand = createSeededRandom(seed);
 
-  const cityTheatres = THEATRES.filter((t) => t.city === city);
-  const pool = cityTheatres.length > 0 ? cityTheatres : THEATRES.slice(0, 3);
+  const cityTheatres = theatresSource.filter((t) => t.city === city);
+  const pool = cityTheatres.length > 0 ? cityTheatres : theatresSource.slice(0, 3);
 
   const generated = pool.map((theatre, tIdx) => {
     const showtimes: Showtime[] = [];
@@ -93,7 +107,7 @@ export function getShows(movie: Movie, city: City, dayKey: string): Theatre[] {
         format,
         screen,
         availability,
-        priceMultiplier: getFormatPriceMultiplier(format),
+        priceMultiplier: getFormatPriceMultiplier(format, slot.hour),
         occupiedSeed,
       });
     });

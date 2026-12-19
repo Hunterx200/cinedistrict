@@ -127,10 +127,13 @@ export interface BookingRecord {
   bookedAt: string;
   paymentMethod: string;
   cancellationAvailable?: boolean;
+  status?: 'CONFIRMED' | 'CANCELLED';
+  qrSignature?: string;
 }
 
 export interface MovieReview {
   id: string;
+  userId?: string | null;
   author: string;
   rating: number;
   comment: string;

@@ -362,8 +362,9 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
       iframe.style.width = '100%';
       iframe.style.height = '100%';
       iframe.style.border = 'none';
+      iframe.style.pointerEvents = 'none';
       iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
-      iframe.src = `https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&enablejsapi=1`;
+      iframe.src = `https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`;
       screenDiv.appendChild(iframe);
       ytIframeRef.current = iframe;
     } else if (hasItunesVideo && movie.trailerVideoUrl) {

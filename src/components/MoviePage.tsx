@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CastMember, Movie, MovieReview } from '../types/cinema';
 import { PosterArtwork } from './PosterArtwork';
-import { resolveCastPhoto } from '../services/posterResolver';
-import { fetchReviewsApi, postReviewApi } from '../services/api';
+import { resolveCastPhoto, resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
+import { ActorProfile, fetchActorFilmography } from '../services/actorService';
+import { AuthUser, deleteReviewApi, fetchReviewsApi, postReviewApi } from '../services/api';
 import {
   ArrowLeft,
   Calendar,
@@ -14,9 +15,12 @@ import {
   Pause,
   Play,
   Star,
+  ThumbsUp,
   Ticket,
+  Trash2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 
 const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
@@ -64,12 +68,86 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
   );
 };
 
+const CreditPoster: React.FC<{
+  title: string;
+  initialPoster?: string | null;
+  wikiTitle?: string;
+  className?: string;
+}> = ({ title, initialPoster, wikiTitle, className = '' }) => {
+  const [src, setSrc] = useState<string | null>(initialPoster || null);
+  const [failed, setFailed] = useState(false);
+  const [retriedFallback, setRetriedFallback] = useState(false);
+
+  useEffect(() => {
+    setSrc(initialPoster || null);
+    setFailed(false);
+    setRetriedFallback(false);
+    if (!initialPoster && title) {
+      let cancelled = false;
+      resolveMoviePoster(title, false, wikiTitle)
+        .then((url) => {
+          if (!cancelled && url) {
+            setSrc(url);
+            setFailed(false);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [title, initialPoster, wikiTitle]);
+
+  const handleImgError = () => {
+    if (!retriedFallback && title) {
+      setRetriedFallback(true);
+      resolveMoviePosterFallback(title)
+        .then((url) => {
+          if (url && url !== src) {
+            setSrc(url);
+            setFailed(false);
+          } else {
+            setFailed(true);
+          }
+        })
+        .catch(() => setFailed(true));
+    } else {
+      setFailed(true);
+    }
+  };
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={title}
+        loading="lazy"
+        decoding="async"
+        onError={handleImgError}
+        className={`w-full h-full object-cover ${className}`}
+      />
+    );
+  }
+
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center p-1.5 text-center bg-gradient-to-br from-[#1B2236] to-[#0F131D] text-zinc-300">
+      <Film className="w-4 h-4 text-[#F84464] mb-1 shrink-0" />
+      <span className="text-[9px] font-bold leading-tight line-clamp-2">{title}</span>
+    </div>
+  );
+};
+
 interface MoviePageProps {
   movie: Movie;
   onBack: () => void;
   onBookMovie: (movie: Movie) => void;
+  onSelectMovieById?: (movieId: string) => void;
   isWatchlisted?: boolean;
   onToggleWatchlist?: (movieId: string) => void;
+  currentUser?: AuthUser | null;
+  interestCount?: number;
+  isInterested?: boolean;
+  onToggleInterest?: (movieId: string) => void;
 }
 
 const DEFAULT_REVIEWS: MovieReview[] = [
@@ -93,8 +171,13 @@ export const MoviePage: React.FC<MoviePageProps> = ({
   movie,
   onBack,
   onBookMovie,
+  onSelectMovieById,
   isWatchlisted = false,
   onToggleWatchlist,
+  currentUser,
+  interestCount = 0,
+  isInterested = false,
+  onToggleInterest,
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
@@ -123,6 +206,23 @@ export const MoviePage: React.FC<MoviePageProps> = ({
     };
   }, [movie.id]);
   const [authorInput, setAuthorInput] = useState('');
+  const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
+  const [actorProfile, setActorProfile] = useState<ActorProfile | null>(null);
+  const [actorLoading, setActorLoading] = useState(false);
+  const [actorTab, setActorTab] = useState<'all' | 'hits'>('all');
+
+  const handleOpenActor = async (actor: CastMember) => {
+    setSelectedActor(actor);
+    setActorTab('all');
+    setActorProfile(null);
+    setActorLoading(true);
+    try {
+      const profile = await fetchActorFilmography(actor.name);
+      setActorProfile(profile);
+    } finally {
+      setActorLoading(false);
+    }
+  };
   const [ratingInput, setRatingInput] = useState(9);
   const [commentInput, setCommentInput] = useState('');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -192,6 +292,15 @@ export const MoviePage: React.FC<MoviePageProps> = ({
     }
   };
 
+  const handleDeleteReview = async (reviewId: string) => {
+    try {
+      await deleteReviewApi(movie.id, reviewId);
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    } catch {
+      // ignore delete error
+    }
+  };
+
   const scrollToDetails = () => {
     detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -200,15 +309,15 @@ export const MoviePage: React.FC<MoviePageProps> = ({
   const m = movie.durationMins % 60;
 
   return (
-    <div className="min-h-screen bg-[#090B10] text-zinc-100">
+    <div className="theme-page min-h-screen bg-[#0F131D] text-zinc-100 transition-colors">
       {/* Full-Screen Unobstructed Trailer Hero (matching reference layout) */}
       <section className="relative w-full h-[calc(100svh-4rem)] min-h-[520px] flex flex-col justify-between overflow-hidden border-b border-white/10 bg-black">
         {/* Full-screen Official YouTube Trailer OR Direct Video Preview OR Poster Scene Reel */}
         {movie.youtubeTrailerId ? (
           <iframe
             ref={iframeRef}
-            className="absolute inset-0 w-full h-full scale-[1.03]"
-            src={`https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&controls=0&enablejsapi=1`}
+            className="absolute inset-0 w-full h-full scale-[1.12] pointer-events-none"
+            src={`https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`}
             title={`${movie.title} Official Trailer`}
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
@@ -351,7 +460,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
         ref={detailsRef}
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-10"
       >
-        <div className="rounded-3xl bg-[#11141E] border border-white/10 p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+        <div className="theme-surface rounded-3xl bg-[#171C2B] border border-white/12 p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
           {/* Poster */}
           <div className="md:col-span-4 lg:col-span-3 flex justify-center">
             <div className="w-56 md:w-full aspect-[2/3] rounded-2xl overflow-hidden border border-white/15 shadow-2xl">
@@ -418,16 +527,23 @@ export const MoviePage: React.FC<MoviePageProps> = ({
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {movie.cast.map((actor) => (
-                  <div
+                  <button
                     key={actor.name}
-                    className="flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08]"
+                    type="button"
+                    onClick={() => handleOpenActor(actor)}
+                    className="group flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-[#F84464]/50 text-left transition-all cursor-pointer"
                   >
                     <CastAvatar actor={actor} />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white truncate">{actor.name}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-white group-hover:text-[#FF6B84] transition-colors truncate">
+                        {actor.name}
+                      </p>
                       <p className="text-xs text-zinc-400 truncate">as {actor.role}</p>
+                      <p className="text-[10px] font-semibold text-[#FF6B84] mt-0.5">
+                        View filmography →
+                      </p>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -453,18 +569,34 @@ export const MoviePage: React.FC<MoviePageProps> = ({
                   <span>{isWatchlisted ? 'Saved to Watchlist' : 'Add to Watchlist'}</span>
                 </button>
               )}
+              {onToggleInterest && (
+                <button
+                  onClick={() => onToggleInterest(movie.id)}
+                  className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border font-semibold text-sm transition-colors cursor-pointer ${
+                    isInterested
+                      ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/15 text-zinc-200'
+                  }`}
+                >
+                  <ThumbsUp className={`w-4 h-4 ${isInterested ? 'fill-emerald-400 text-emerald-400' : ''}`} />
+                  <span>
+                    {isInterested ? 'Interested' : "I'm Interested"}
+                    {interestCount > 0 ? ` (${interestCount})` : ''}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>
 
         {/* Audience Reviews & Rating Section */}
-        <div className="rounded-3xl bg-[#11141E] border border-white/10 p-6 sm:p-10 space-y-6">
+        <div className="theme-surface rounded-3xl bg-[#171C2B] border border-white/12 p-6 sm:p-10 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+              <h3 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white">
                 Audience Reviews
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="theme-subtext text-xs text-zinc-400 mt-0.5">
                 {reviews.length} verified community reviews • {movie.rating}/10 average
               </p>
             </div>
@@ -480,14 +612,14 @@ export const MoviePage: React.FC<MoviePageProps> = ({
                 value={authorInput}
                 onChange={(e) => setAuthorInput(e.target.value)}
                 placeholder="Your name (optional)"
-                className="flex-1 min-w-[160px] bg-[#090B10] border border-white/10 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                className="theme-select flex-1 min-w-[160px] bg-[#0F131D] border border-white/12 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
               />
               <div className="flex items-center gap-2 text-xs text-zinc-300">
                 <span>Rating:</span>
                 <select
                   value={ratingInput}
                   onChange={(e) => setRatingInput(Number(e.target.value))}
-                  className="bg-[#090B10] border border-white/10 rounded-xl px-2.5 py-1.5 text-base sm:text-xs font-bold text-amber-300 outline-none cursor-pointer"
+                  className="theme-select bg-[#0F131D] border border-white/12 rounded-xl px-2.5 py-1.5 text-base sm:text-xs font-bold text-amber-300 outline-none cursor-pointer"
                 >
                   {[10, 9, 8, 7, 6, 5].map((r) => (
                     <option key={r} value={r}>
@@ -503,7 +635,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 placeholder={`Write a quick review for ${movie.title}...`}
-                className="flex-1 bg-[#090B10] border border-white/10 rounded-xl px-3.5 py-2 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                className="theme-select flex-1 bg-[#0F131D] border border-white/12 rounded-xl px-3.5 py-2 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
               />
               <button
                 type="submit"
@@ -526,10 +658,23 @@ export const MoviePage: React.FC<MoviePageProps> = ({
                     <span className="font-semibold text-sm text-white">{rev.author}</span>
                     <span className="text-[11px] text-zinc-500">• {rev.createdAt}</span>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-amber-400/15 text-amber-300">
-                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                    {rev.rating}/10
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-amber-400/15 text-amber-300">
+                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      {rev.rating}/10
+                    </span>
+                    {currentUser && (rev.userId === currentUser.id || currentUser.role === 'admin') && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReview(rev.id)}
+                        className="p-1 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                        title="Delete review"
+                        aria-label="Delete review"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">{rev.comment}</p>
               </div>
@@ -537,6 +682,210 @@ export const MoviePage: React.FC<MoviePageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Actor / Actress Filmography Modal */}
+      {selectedActor && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
+          onClick={() => setSelectedActor(null)}
+        >
+          <div
+            className="theme-surface w-full max-w-2xl max-h-[86vh] flex flex-col rounded-3xl bg-[#11141E] border border-white/15 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="p-5 sm:p-6 border-b border-white/10 flex items-start justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-4 min-w-0">
+                <CastAvatar
+                  actor={{
+                    ...selectedActor,
+                    photoUrl: actorProfile?.photoUrl || selectedActor.photoUrl,
+                  }}
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-[#FF6B84]">
+                    {actorProfile?.knownFor || 'Actor Filmography'}
+                  </p>
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white truncate">
+                    {selectedActor.name}
+                  </h2>
+                  <p className="text-xs text-zinc-400 truncate">
+                    Playing <span className="font-semibold text-zinc-200">{selectedActor.role}</span> in {movie.title}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedActor(null)}
+                className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                aria-label="Close actor filmography"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+              {actorProfile?.bio && (
+                <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed bg-white/[0.03] border border-white/10 rounded-2xl p-3.5">
+                  {actorProfile.bio}
+                </p>
+              )}
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActorTab('all')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                        actorTab === 'all'
+                          ? 'bg-[#F84464] border-[#F84464] text-white'
+                          : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      All Movies ({actorProfile?.credits.length || 0})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActorTab('hits')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                        actorTab === 'hits'
+                          ? 'bg-[#F84464] border-[#F84464] text-white'
+                          : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      Hit Movies
+                    </button>
+                  </div>
+                  {!actorLoading && actorProfile && (
+                    <span className="text-[11px] text-zinc-400">
+                      {actorProfile.credits.length} titles found
+                    </span>
+                  )}
+                </div>
+
+                {actorLoading ? (
+                  <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                    <div className="w-7 h-7 rounded-full border-2 border-[#F84464] border-t-transparent animate-spin" />
+                    <p className="text-xs font-medium">Loading filmography for {selectedActor.name}...</p>
+                  </div>
+                ) : !actorProfile || actorProfile.credits.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-zinc-400 bg-white/[0.02] rounded-2xl border border-white/10">
+                    No additional movies found for {selectedActor.name}.
+                  </div>
+                ) : actorTab === 'all' ? (
+                  <div className="space-y-2">
+                    {[...actorProfile.credits]
+                      .sort((a, b) => Number(b.year || 0) - Number(a.year || 0))
+                      .map((credit, idx) => {
+                        const canOpen = Boolean(credit.inCatalogMovieId && onSelectMovieById);
+                        return (
+                          <div
+                            key={credit.id}
+                            onClick={() => {
+                              if (canOpen && credit.inCatalogMovieId) {
+                                setSelectedActor(null);
+                                onSelectMovieById?.(credit.inCatalogMovieId);
+                              }
+                            }}
+                            className={`p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3 transition-all ${
+                              canOpen ? 'hover:border-[#F84464] cursor-pointer' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="text-[11px] font-mono text-zinc-500 w-5 text-right shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <div className="w-10 h-14 rounded-lg overflow-hidden bg-zinc-900 shrink-0 border border-white/10">
+                                <CreditPoster
+                                  title={credit.title}
+                                  initialPoster={credit.posterUrl}
+                                  wikiTitle={credit.wikiTitle}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-bold text-white truncate">
+                                  {credit.title}
+                                </p>
+                                <p className="text-[11px] text-zinc-400 truncate">
+                                  {[credit.year || 'N/A', credit.character ? `as ${credit.character}` : credit.genre]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {credit.rating && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-400/10 border border-amber-400/25 text-[11px] font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                                  {credit.rating}
+                                </span>
+                              )}
+                              {canOpen && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#F84464] text-[10px] font-bold text-white">
+                                  Book
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {actorProfile.credits.slice(0, 12).map((credit) => {
+                      const canOpen = Boolean(credit.inCatalogMovieId && onSelectMovieById);
+                      return (
+                        <div
+                          key={credit.id}
+                          onClick={() => {
+                            if (canOpen && credit.inCatalogMovieId) {
+                              setSelectedActor(null);
+                              onSelectMovieById?.(credit.inCatalogMovieId);
+                            }
+                          }}
+                          className={`group rounded-2xl bg-white/[0.03] border border-white/10 overflow-hidden flex flex-col transition-all ${
+                            canOpen
+                              ? 'hover:border-[#F84464] cursor-pointer'
+                              : ''
+                          }`}
+                        >
+                          <div className="relative aspect-[2/3] bg-zinc-900 overflow-hidden">
+                            <CreditPoster
+                              title={credit.title}
+                              initialPoster={credit.posterUrl}
+                              wikiTitle={credit.wikiTitle}
+                              className="group-hover:scale-105 transition-transform duration-300"
+                            />
+                            {credit.rating && (
+                              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-bold text-amber-300 inline-flex items-center gap-0.5">
+                                <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                                {credit.rating}
+                              </span>
+                            )}
+                            {canOpen && (
+                              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-[#F84464] text-[10px] font-bold text-white shadow">
+                                Now Showing
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2.5 space-y-0.5">
+                            <p className="text-xs font-bold text-white line-clamp-1">{credit.title}</p>
+                            <p className="text-[11px] text-zinc-400 line-clamp-1">
+                              {[credit.year, credit.character || credit.genre].filter(Boolean).join(' • ') || 'Feature Film'}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { City, Movie, MovieFormat, Showtime, Theatre } from '../types/cinema';
 import { getShows } from '../utils/getShows';
+import { fetchTheatresApi } from '../services/api';
 import { PosterArtwork } from './PosterArtwork';
 import {
   ArrowLeft,
@@ -51,7 +52,22 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
   const [selectedDateIdx, setSelectedDateIdx] = useState(0);
   const [selectedFormat, setSelectedFormat] = useState<'ALL' | MovieFormat>('ALL');
   const [timeSlotFilter, setTimeSlotFilter] = useState<'ALL' | 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT'>('ALL');
-  const [maxPriceFilter, setMaxPriceFilter] = useState<'ALL' | 300 | 450>('ALL');
+  const [maxPriceFilter, setMaxPriceFilter] = useState<'ALL' | 'BUDGET' | 'STANDARD' | 'PREMIUM'>('ALL');
+  const [dbTheatres, setDbTheatres] = useState<Theatre[] | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchTheatresApi(selectedCity)
+      .then(({ theatres }) => {
+        if (!cancelled && theatres.length > 0) {
+          setDbTheatres(theatres);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCity]);
 
   const parseShowMinutes = (timeStr: string) => {
     const [hm, ampm] = timeStr.split(' ');
@@ -85,12 +101,14 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
   const matchesPriceFilter = (multiplier: number) => {
     if (maxPriceFilter === 'ALL') return true;
     const startingPrice = Math.round((210 * multiplier) / 10) * 10;
-    return startingPrice <= maxPriceFilter;
+    if (maxPriceFilter === 'BUDGET') return startingPrice <= 220;
+    if (maxPriceFilter === 'STANDARD') return startingPrice <= 280;
+    return startingPrice >= 290;
   };
 
   const cityTheatres = useMemo(
-    () => getShows(movie, selectedCity, dates[selectedDateIdx].key),
-    [movie, selectedCity, dates, selectedDateIdx]
+    () => getShows(movie, selectedCity, dates[selectedDateIdx].key, dbTheatres),
+    [movie, selectedCity, dates, selectedDateIdx, dbTheatres]
   );
 
   const availabilityBadge = (status: Showtime['availability']) => {
@@ -107,7 +125,7 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Movie Bar */}
-      <div className="rounded-3xl bg-[#11141E] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="theme-surface rounded-3xl bg-[#171C2B] border border-white/12 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <button
             onClick={onBack}
@@ -148,7 +166,7 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
       </div>
 
       {/* Date & Format Strip */}
-      <div className="rounded-2xl bg-[#11141E] border border-white/10 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="theme-surface rounded-2xl bg-[#171C2B] border border-white/12 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0">
           <Calendar className="w-4 h-4 text-zinc-400 shrink-0 mr-1" />
           {dates.map((d, idx) => {
@@ -225,16 +243,17 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               { id: 'ALL', label: 'All Prices' },
-              { id: 300, label: 'From ≤ ₹300' },
-              { id: 450, label: 'From ≤ ₹450' },
+              { id: 'BUDGET', label: 'Budget ≤ ₹220' },
+              { id: 'STANDARD', label: 'Standard ≤ ₹280' },
+              { id: 'PREMIUM', label: 'Premium ₹290+' },
             ] as const
           ).map((p) => (
             <button
-              key={String(p.id)}
+              key={p.id}
               onClick={() => setMaxPriceFilter(p.id)}
               className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                 maxPriceFilter === p.id
@@ -279,7 +298,7 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
                 matchesPriceFilter(s.priceMultiplier)
             ).length === 0
         ) && (
-          <div className="rounded-2xl bg-[#11141E] border border-white/10 p-8 text-center space-y-3">
+          <div className="theme-surface rounded-2xl bg-[#171C2B] border border-white/12 p-8 text-center space-y-3">
             <p className="font-display text-base font-bold text-white">
               {selectedDateIdx === 0
                 ? 'No upcoming shows remaining for today with the current filters'
@@ -290,14 +309,28 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
                 ? 'Booking closes 30 minutes before showtime. Check tomorrow’s schedule or clear filters.'
                 : 'Try changing the time slot, format, or price filter.'}
             </p>
-            {selectedDateIdx === 0 && dates.length > 1 && (
-              <button
-                onClick={() => setSelectedDateIdx(1)}
-                className="px-4 py-2 rounded-xl bg-[#F84464] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
-              >
-                View Tomorrow&apos;s Shows ({dates[1].label})
-              </button>
-            )}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {(selectedFormat !== 'ALL' || timeSlotFilter !== 'ALL' || maxPriceFilter !== 'ALL') && (
+                <button
+                  onClick={() => {
+                    setSelectedFormat('ALL');
+                    setTimeSlotFilter('ALL');
+                    setMaxPriceFilter('ALL');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+              {selectedDateIdx === 0 && dates.length > 1 && (
+                <button
+                  onClick={() => setSelectedDateIdx(1)}
+                  className="px-4 py-2 rounded-xl bg-[#F84464] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
+                >
+                  View Tomorrow&apos;s Shows ({dates[1].label})
+                </button>
+              )}
+            </div>
           </div>
         )}
         {cityTheatres.map((theatre) => {
@@ -315,7 +348,7 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
           return (
             <div
               key={theatre.id}
-              className="rounded-2xl bg-[#11141E] border border-white/10 p-5 sm:p-6 space-y-4 hover:border-white/20 transition-colors"
+              className="theme-surface rounded-2xl bg-[#171C2B] border border-white/12 p-5 sm:p-6 space-y-4 hover:border-white/25 transition-colors"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -348,20 +381,29 @@ export const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({
               </div>
 
               <div className="flex flex-wrap gap-3 pt-1">
-                {showsToRender.map((show) => (
-                  <button
-                    key={show.id}
-                    onClick={() => onSelectShowtime(theatre, show, dates[selectedDateIdx].label)}
-                    className={`group px-4 py-2.5 rounded-xl border bg-white/[0.02] transition-all text-left cursor-pointer ${availabilityBadge(
-                      show.availability
-                    )}`}
-                  >
-                    <div className="text-sm font-bold tracking-tight">{show.time}</div>
-                    <div className="text-[10px] uppercase tracking-wider opacity-80 mt-0.5">
-                      {show.format} • {show.screen}
-                    </div>
-                  </button>
-                ))}
+                {showsToRender.map((show) => {
+                  const classicPrice = Math.round((210 * show.priceMultiplier) / 10) * 10;
+                  const primePrice = Math.round((340 * show.priceMultiplier) / 10) * 10;
+                  return (
+                    <button
+                      key={show.id}
+                      onClick={() => onSelectShowtime(theatre, show, dates[selectedDateIdx].label)}
+                      className={`group px-4 py-2.5 rounded-xl border bg-white/[0.02] transition-all text-left cursor-pointer ${availabilityBadge(
+                        show.availability
+                      )}`}
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
+                        <span className="text-sm font-bold tracking-tight">{show.time}</span>
+                        <span className="text-[11px] font-semibold text-zinc-300">
+                          ₹{classicPrice}–₹{primePrice}
+                        </span>
+                      </div>
+                      <div className="text-[10px] uppercase tracking-wider opacity-80 mt-0.5">
+                        {show.format} • {show.screen}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

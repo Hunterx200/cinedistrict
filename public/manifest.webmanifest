@@ -1,0 +1,17 @@
+{
+  "name": "CineDistrict — 3D Cinema & IMAX Booking",
+  "short_name": "CineDistrict",
+  "description": "Interactive 3D cinema hall seat booking, live trailers, and instant M-Tickets.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090B10",
+  "theme_color": "#090B10",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

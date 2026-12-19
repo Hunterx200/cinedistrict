@@ -1,10 +1,13 @@
-import { BookingRecord, Movie, MovieReview } from '../types/cinema';
+import { BookingRecord, City, Movie, MovieReview, Theatre } from '../types/cinema';
 
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   role: 'user' | 'admin';
+  phone?: string;
+  preferredCity?: string;
+  preferredLanguage?: string;
 }
 
 export interface SeatLockInfo {
@@ -86,6 +89,41 @@ export function fetchCurrentUserApi() {
   return apiRequest<{ user: AuthUser }>('/api/auth/me');
 }
 
+export function updateProfileApi(payload: {
+  name: string;
+  preferredCity?: string;
+  preferredLanguage?: string;
+}) {
+  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendOtpApi(channel: 'email' | 'phone', identifier: string) {
+  return apiRequest<{
+    ok: boolean;
+    identifier: string;
+    delivery: 'email' | 'sms' | 'dev-preview';
+    devOtp?: string;
+  }>('/api/auth/otp/send', {
+    method: 'POST',
+    body: JSON.stringify({ channel, identifier }),
+  });
+}
+
+export function verifyOtpApi(
+  channel: 'email' | 'phone',
+  identifier: string,
+  code: string,
+  name?: string
+) {
+  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ channel, identifier, code, name }),
+  });
+}
+
 // ==================== WATCHLIST ====================
 export function fetchWatchlistApi() {
   return apiRequest<{ movieIds: string[] }>('/api/watchlist');
@@ -108,6 +146,13 @@ export function postReviewApi(movieId: string, payload: { author: string; rating
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function deleteReviewApi(movieId: string, reviewId: string) {
+  return apiRequest<{ ok: boolean; id: string }>(
+    `/api/reviews/${encodeURIComponent(movieId)}/${encodeURIComponent(reviewId)}`,
+    { method: 'DELETE' }
+  );
 }
 
 // ==================== SHOWTIME SEATS & WEBSOCKET ====================
@@ -178,6 +223,38 @@ export function subscribeShowSeats(
       // ignore
     }
   };
+}
+
+// ==================== PAYMENTS (RAZORPAY / DEMO) ====================
+export function createPaymentOrderApi(payload: {
+  seats: string[];
+  priceMultiplier: number;
+  snacks: { itemId: string; quantity: number }[];
+  promoCode?: string;
+}) {
+  return apiRequest<{
+    mode: 'razorpay' | 'demo';
+    keyId?: string;
+    orderId: string;
+    amount: number;
+    currency: string;
+    totalAmount: number;
+  }>('/api/payments/create-order', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyPaymentApi(payload: {
+  mode: 'razorpay' | 'demo';
+  razorpay_order_id?: string;
+  razorpay_payment_id?: string;
+  razorpay_signature?: string;
+}) {
+  return apiRequest<{ verified: boolean; paymentId: string }>('/api/payments/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // ==================== BOOKINGS ====================
@@ -255,4 +332,61 @@ export function deleteAdminMovieApi(id: string) {
   return apiRequest<{ ok: boolean }>(`/api/admin/movies/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+// ==================== THEATRES ====================
+export function fetchTheatresApi(city?: City) {
+  const q = city ? `?city=${encodeURIComponent(city)}` : '';
+  return apiRequest<{ theatres: Theatre[] }>(`/api/theatres${q}`);
+}
+
+export function createAdminTheatreApi(payload: {
+  name: string;
+  chain: string;
+  city: City;
+  area: string;
+  distanceKm: number;
+}) {
+  return apiRequest<{ theatre: Theatre }>('/api/admin/theatres', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminTheatreApi(id: string) {
+  return apiRequest<{ ok: boolean }>(`/api/admin/theatres/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ==================== GATE TICKET VERIFICATION ====================
+export function verifyTicketApi(bookingId: string, sig?: string) {
+  const q = sig ? `?sig=${encodeURIComponent(sig)}` : '';
+  return apiRequest<{
+    valid: boolean;
+    status: string;
+    bookingId: string;
+    movieTitle: string;
+    theatreName: string;
+    showTime: string;
+    dateLabel: string;
+    seats: string[];
+  }>(`/api/tickets/verify/${encodeURIComponent(bookingId.trim())}${q}`);
+}
+
+// ==================== MOVIE INTERESTS ====================
+export function fetchMovieInterestsApi() {
+  return apiRequest<{ counts: Record<string, number>; myInterests: string[] }>(
+    `/api/movies/interests?holderId=${encodeURIComponent(getHolderId())}`
+  );
+}
+
+export function toggleMovieInterestApi(movieId: string) {
+  return apiRequest<{ movieId: string; interested: boolean; count: number }>(
+    `/api/movies/${encodeURIComponent(movieId)}/interest`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ holderId: getHolderId() }),
+    }
+  );
 }

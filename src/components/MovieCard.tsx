@@ -19,7 +19,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   onToggleWatchlist,
 }) => {
   return (
-    <div className="theme-surface group flex flex-col rounded-2xl bg-[#11141E]/95 border border-white/[0.08] hover:border-[#F84464]/45 overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-14px_rgba(248,68,100,0.25)]">
+    <div className="theme-surface group flex flex-col rounded-2xl bg-[#171C2B]/95 border border-white/12 hover:border-[#F84464]/50 overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-14px_rgba(248,68,100,0.25)]">
       {/* Poster Container */}
       <div
         onClick={() => onSelectMovie(movie)}

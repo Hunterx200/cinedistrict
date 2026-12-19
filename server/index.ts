@@ -4,14 +4,18 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { db, cleanExpiredLocks } from './db';
+import { startPostgresSyncScheduler } from './pgSync';
 import {
   getLiveCatalogFromCacheOrRefresh,
   refreshLiveCatalog,
   startCatalogAutoRefreshScheduler,
 } from './liveCatalog';
+import { issueOtp, OtpChannel, sendBookingConfirmationEmail, verifyOtpCode } from './otp';
 import {
   AuthedRequest,
   optionalAuth,
@@ -26,8 +30,40 @@ const PORT = Number(process.env.PORT || 4000);
 const LOCK_TTL_MS = 5 * 60 * 1000; // 5-minute seat hold
 
 const app = express();
-app.use(cors());
+app.set('trust proxy', 1);
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: false,
+  })
+);
+const allowedOrigin = process.env.CLIENT_URL?.trim();
+app.use(
+  cors(
+    allowedOrigin
+      ? { origin: allowedOrigin, credentials: true }
+      : undefined
+  )
+);
 app.use(express.json({ limit: '1mb' }));
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const authLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  message: { error: 'Too many authentication attempts. Please wait a few minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter);
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -230,7 +266,116 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-  res.json({ user: req.user });
+  const row = db
+    .prepare('SELECT id, name, email, role, phone, preferred_city, preferred_language FROM users WHERE id = ?')
+    .get(req.user!.id) as Record<string, unknown> | undefined;
+
+  if (!row) {
+    res.json({ user: req.user });
+    return;
+  }
+
+  res.json({
+    user: {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      phone: row.phone || undefined,
+      preferredCity: row.preferred_city || undefined,
+      preferredLanguage: row.preferred_language || undefined,
+    },
+  });
+});
+
+app.patch('/api/auth/profile', requireAuth, (req: AuthedRequest, res) => {
+  const name = String(req.body?.name || '').trim();
+  const preferredCity = req.body?.preferredCity ? String(req.body.preferredCity).trim() : null;
+  const preferredLanguage = req.body?.preferredLanguage ? String(req.body.preferredLanguage).trim() : null;
+
+  if (name.length < 2) {
+    res.status(400).json({ error: 'Name must be at least 2 characters.' });
+    return;
+  }
+
+  db.prepare(
+    'UPDATE users SET name = ?, preferred_city = ?, preferred_language = ? WHERE id = ?'
+  ).run(name, preferredCity, preferredLanguage, req.user!.id);
+
+  const row = db
+    .prepare('SELECT id, name, email, role, phone, preferred_city, preferred_language FROM users WHERE id = ?')
+    .get(req.user!.id) as Record<string, unknown>;
+
+  const updatedUser = {
+    id: String(row.id),
+    name: String(row.name),
+    email: String(row.email),
+    role: row.role as 'user' | 'admin',
+    phone: row.phone ? String(row.phone) : undefined,
+    preferredCity: row.preferred_city ? String(row.preferred_city) : undefined,
+    preferredLanguage: row.preferred_language ? String(row.preferred_language) : undefined,
+  };
+  res.json({
+    token: signToken({ id: updatedUser.id, name: updatedUser.name, email: updatedUser.email, role: updatedUser.role }),
+    user: updatedUser,
+  });
+});
+
+app.post('/api/auth/otp/send', async (req, res) => {
+  const channel: OtpChannel = req.body?.channel === 'phone' ? 'phone' : 'email';
+  const identifier = String(req.body?.identifier || '').trim();
+  try {
+    const result = await issueOtp(channel, identifier);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to send OTP.' });
+  }
+});
+
+app.post('/api/auth/otp/verify', (req, res) => {
+  const channel: OtpChannel = req.body?.channel === 'phone' ? 'phone' : 'email';
+  const rawIdentifier = String(req.body?.identifier || '').trim();
+  const code = String(req.body?.code || '').trim();
+  const customName = String(req.body?.name || '').trim();
+
+  if (!code) {
+    res.status(400).json({ error: 'Please enter the 6-digit OTP code.' });
+    return;
+  }
+
+  try {
+    const identifier = verifyOtpCode(channel, rawIdentifier, code);
+    let row = (
+      channel === 'email'
+        ? db.prepare('SELECT id, name, email, role FROM users WHERE email = ?').get(identifier)
+        : db.prepare('SELECT id, name, email, role FROM users WHERE phone = ?').get(identifier)
+    ) as { id: string; name: string; email: string; role: 'user' | 'admin' } | undefined;
+
+    if (!row) {
+      const id = `usr-${crypto.randomUUID().slice(0, 8)}`;
+      const name =
+        customName ||
+        (channel === 'email' ? identifier.split('@')[0] : `Member ${identifier.slice(-4)}`);
+      const email =
+        channel === 'email'
+          ? identifier
+          : `${identifier.replace(/\D/g, '')}@phone.cinedistrict.local`;
+      const phone = channel === 'phone' ? identifier : null;
+      const randomPassHash = bcrypt.hashSync(crypto.randomUUID(), 10);
+      const now = new Date().toISOString();
+
+      db.prepare(
+        'INSERT INTO users (id, name, email, password_hash, role, created_at, phone) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, name, email, randomPassHash, 'user', now, phone);
+
+      row = { id, name, email, role: 'user' };
+    }
+
+    const user = { id: row.id, name: row.name, email: row.email, role: row.role };
+    res.json({ token: signToken(user), user });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'OTP verification failed.' });
+  }
 });
 
 // ==================== WATCHLIST ====================
@@ -275,10 +420,11 @@ app.post('/api/watchlist/toggle', requireAuth, (req: AuthedRequest, res) => {
 app.get('/api/reviews/:movieId', (req, res) => {
   const rows = db
     .prepare(
-      'SELECT id, author, rating, comment, created_at FROM reviews WHERE movie_id = ? ORDER BY created_at DESC LIMIT 40'
+      'SELECT id, user_id, author, rating, comment, created_at FROM reviews WHERE movie_id = ? ORDER BY created_at DESC LIMIT 40'
     )
     .all(req.params.movieId) as {
     id: string;
+    user_id: string | null;
     author: string;
     rating: number;
     comment: string;
@@ -288,6 +434,7 @@ app.get('/api/reviews/:movieId', (req, res) => {
   res.json({
     reviews: rows.map((r) => ({
       id: r.id,
+      userId: r.user_id,
       author: r.author,
       rating: r.rating,
       comment: r.comment,
@@ -314,8 +461,26 @@ app.post('/api/reviews/:movieId', optionalAuth, (req: AuthedRequest, res) => {
   ).run(id, req.params.movieId, req.user?.id || null, author, rating, comment, createdAt);
 
   res.status(201).json({
-    review: { id, author, rating, comment, createdAt },
+    review: { id, userId: req.user?.id || null, author, rating, comment, createdAt },
   });
+});
+
+app.delete('/api/reviews/:movieId/:reviewId', requireAuth, (req: AuthedRequest, res) => {
+  const row = db
+    .prepare('SELECT id, user_id FROM reviews WHERE id = ? AND movie_id = ?')
+    .get(req.params.reviewId, req.params.movieId) as { id: string; user_id: string | null } | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: 'Review not found.' });
+    return;
+  }
+  if (row.user_id !== req.user!.id && req.user!.role !== 'admin') {
+    res.status(403).json({ error: 'You can only delete your own reviews.' });
+    return;
+  }
+
+  db.prepare('DELETE FROM reviews WHERE id = ?').run(row.id);
+  res.json({ ok: true, id: row.id });
 });
 
 // ==================== SHOWTIME SEATS & REAL-TIME LOCKS ====================
@@ -433,7 +598,118 @@ function isBookingClosedForToday(dateLabel: string, showTime: string): boolean {
   return showMins - nowMins <= 30;
 }
 
-app.post('/api/bookings', optionalAuth, (req: AuthedRequest, res) => {
+function computeBookingSummary(
+  seats: string[],
+  priceMultiplier: number,
+  snacks: { itemId: string; quantity: number }[],
+  promoCode?: string
+) {
+  const mult = Number(priceMultiplier) > 0 ? Number(priceMultiplier) : 1.0;
+  const ticketTotal = computeAuthoritativeTicketTotal(seats, mult);
+  const convenienceFee = seats.length * 32;
+  const { snacksTotal, resolvedSnacks } = computeAuthoritativeSnacksTotal(
+    Array.isArray(snacks) ? snacks : []
+  );
+
+  const cleanPromo = typeof promoCode === 'string' ? promoCode.trim().toUpperCase() : '';
+  const promoRule = cleanPromo ? PROMO_CODES[cleanPromo] : undefined;
+  const subtotal = ticketTotal + convenienceFee + snacksTotal;
+  const discountAmount = promoRule
+    ? Math.min(promoRule.maxDiscount, Math.round((subtotal * promoRule.discountPercent) / 100))
+    : 0;
+  const totalAmount = Math.max(0, subtotal - discountAmount);
+
+  return {
+    ticketTotal,
+    convenienceFee,
+    snacksTotal,
+    resolvedSnacks,
+    discountAmount,
+    promoCode: promoRule ? cleanPromo : undefined,
+    totalAmount,
+  };
+}
+
+app.post('/api/payments/create-order', async (req, res) => {
+  const { seats, priceMultiplier = 1, snacks = [], promoCode } = req.body || {};
+  if (!Array.isArray(seats) || seats.length === 0) {
+    res.status(400).json({ error: 'Seats are required to create a payment order.' });
+    return;
+  }
+
+  const summary = computeBookingSummary(seats, priceMultiplier, snacks, promoCode);
+  const amountPaise = Math.max(100, summary.totalAmount * 100);
+  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+
+  if (keyId && keySecret) {
+    try {
+      const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: `rcpt_${Date.now()}`,
+        }),
+      });
+      if (!rzpRes.ok) {
+        res.status(502).json({ error: 'Razorpay order creation failed.' });
+        return;
+      }
+      const order = (await rzpRes.json()) as { id: string; amount: number; currency: string };
+      res.json({
+        mode: 'razorpay',
+        keyId,
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        totalAmount: summary.totalAmount,
+      });
+      return;
+    } catch {
+      res.status(502).json({ error: 'Unable to reach Razorpay.' });
+      return;
+    }
+  }
+
+  res.json({
+    mode: 'demo',
+    orderId: `order_demo_${crypto.randomUUID().slice(0, 10)}`,
+    amount: amountPaise,
+    currency: 'INR',
+    totalAmount: summary.totalAmount,
+  });
+});
+
+app.post('/api/payments/verify', (req, res) => {
+  const { mode, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+  if (mode === 'razorpay') {
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    if (!keySecret || !razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      res.status(400).json({ verified: false, error: 'Missing Razorpay payment signature.' });
+      return;
+    }
+    const expected = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex');
+    if (expected !== razorpay_signature) {
+      res.status(400).json({ verified: false, error: 'Invalid Razorpay payment signature.' });
+      return;
+    }
+    res.json({ verified: true, paymentId: razorpay_payment_id });
+    return;
+  }
+
+  res.json({ verified: true, paymentId: `pay_demo_${crypto.randomUUID().slice(0, 8)}` });
+});
+
+app.post('/api/bookings', requireAuth, (req: AuthedRequest, res) => {
   const {
     movieId,
     movieTitle,
@@ -550,6 +826,20 @@ app.post('/api/bookings', optionalAuth, (req: AuthedRequest, res) => {
 
   broadcastShowUpdate(showKey);
 
+  if (req.user?.email) {
+    sendBookingConfirmationEmail(req.user.email, {
+      bookingId,
+      movieTitle: String(movieTitle || 'Movie'),
+      theatreName: String(theatreName || 'Theatre'),
+      theatreCity: String(theatreCity || 'Kolkata'),
+      dateLabel: String(dateLabel),
+      showTime: String(showTime || ''),
+      showFormat: String(showFormat || '2D'),
+      seats,
+      totalAmount,
+    }).catch(() => {});
+  }
+
   res.status(201).json({
     booking: {
       bookingId,
@@ -582,7 +872,7 @@ app.get('/api/bookings', optionalAuth, (req: AuthedRequest, res) => {
 
   if (req.user) {
     rows = db
-      .prepare("SELECT * FROM bookings WHERE user_id = ? AND status = 'CONFIRMED' ORDER BY created_at DESC")
+      .prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
       .all(req.user.id) as Record<string, unknown>[];
   } else if (idsParam) {
     const ids = idsParam
@@ -594,7 +884,7 @@ app.get('/api/bookings', optionalAuth, (req: AuthedRequest, res) => {
       const placeholders = ids.map(() => '?').join(',');
       rows = db
         .prepare(
-          `SELECT * FROM bookings WHERE booking_id IN (${placeholders}) AND status = 'CONFIRMED' ORDER BY created_at DESC`
+          `SELECT * FROM bookings WHERE booking_id IN (${placeholders}) ORDER BY created_at DESC`
         )
         .all(...ids) as Record<string, unknown>[];
     }
@@ -621,12 +911,13 @@ app.get('/api/bookings', optionalAuth, (req: AuthedRequest, res) => {
       totalAmount: r.total_amount,
       paymentMethod: r.payment_method,
       qrSignature: r.qr_signature,
+      status: r.status || 'CONFIRMED',
       createdAt: r.created_at,
     })),
   });
 });
 
-app.delete('/api/bookings/:bookingId', optionalAuth, (req: AuthedRequest, res) => {
+app.delete('/api/bookings/:bookingId', requireAuth, (req: AuthedRequest, res) => {
   const row = db
     .prepare('SELECT booking_id, show_key, user_id FROM bookings WHERE booking_id = ?')
     .get(req.params.bookingId) as { booking_id: string; show_key: string; user_id: string | null } | undefined;
@@ -659,7 +950,8 @@ app.get('/api/tickets/verify/:bookingId', (req, res) => {
 
   const seats = JSON.parse(String(row.seats_json || '[]')) as string[];
   const expected = signTicketQr(String(row.booking_id), String(row.show_key), seats);
-  const valid = row.status === 'CONFIRMED' && sig === expected && sig === row.qr_signature;
+  const signatureOk = !sig || (sig === expected && sig === row.qr_signature);
+  const valid = row.status === 'CONFIRMED' && signatureOk;
 
   res.json({
     valid,
@@ -671,6 +963,121 @@ app.get('/api/tickets/verify/:bookingId', (req, res) => {
     dateLabel: row.date_label,
     seats,
   });
+});
+
+// ==================== THEATRES (DATABASE-DRIVEN) ====================
+app.get('/api/theatres', (req, res) => {
+  const city = String(req.query.city || '').trim();
+  const rows = (
+    city
+      ? db.prepare('SELECT * FROM theatres WHERE city = ? ORDER BY distance_km ASC').all(city)
+      : db.prepare('SELECT * FROM theatres ORDER BY city ASC, distance_km ASC').all()
+  ) as Record<string, unknown>[];
+
+  res.json({
+    theatres: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      chain: r.chain,
+      city: r.city,
+      area: r.area,
+      distanceKm: r.distance_km,
+      amenities: JSON.parse(String(r.amenities_json || '[]')),
+      cancellationAvailable: Boolean(r.cancellation_available),
+      showtimes: [],
+    })),
+  });
+});
+
+app.post('/api/admin/theatres', requireAdmin, (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const chain = String(req.body?.chain || '').trim() || 'CineDistrict';
+  const city = String(req.body?.city || '').trim();
+  const area = String(req.body?.area || '').trim();
+  const distanceKm = Math.max(0.5, Number(req.body?.distanceKm || 3.5));
+  const amenities = Array.isArray(req.body?.amenities)
+    ? req.body.amenities
+    : ['IMAX Laser', 'Dolby Atmos', 'Recliners'];
+
+  if (!name || !city || !area) {
+    res.status(400).json({ error: 'Theatre name, city, and area are required.' });
+    return;
+  }
+
+  const id = `th-custom-${crypto.randomUUID().slice(0, 8)}`;
+  db.prepare(
+    `INSERT INTO theatres (id, name, chain, city, area, distance_km, amenities_json, cancellation_available, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(id, name, chain, city, area, distanceKm, JSON.stringify(amenities), new Date().toISOString());
+
+  res.status(201).json({
+    theatre: {
+      id,
+      name,
+      chain,
+      city,
+      area,
+      distanceKm,
+      amenities,
+      cancellationAvailable: true,
+      showtimes: [],
+    },
+  });
+});
+
+app.delete('/api/admin/theatres/:id', requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM theatres WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+});
+
+// ==================== MOVIE INTERESTS ("I'm Interested") ====================
+app.get('/api/movies/interests', optionalAuth, (req: AuthedRequest, res) => {
+  const userKey = req.user?.id || String(req.query.holderId || '').trim();
+  const countRows = db
+    .prepare('SELECT movie_id, COUNT(*) as cnt FROM movie_interests GROUP BY movie_id')
+    .all() as { movie_id: string; cnt: number }[];
+
+  const counts: Record<string, number> = {};
+  for (const r of countRows) counts[r.movie_id] = r.cnt;
+
+  let myInterests: string[] = [];
+  if (userKey) {
+    const myRows = db
+      .prepare('SELECT movie_id FROM movie_interests WHERE user_key = ?')
+      .all(userKey) as { movie_id: string }[];
+    myInterests = myRows.map((r) => r.movie_id);
+  }
+
+  res.json({ counts, myInterests });
+});
+
+app.post('/api/movies/:movieId/interest', optionalAuth, (req: AuthedRequest, res) => {
+  const movieId = decodeURIComponent(req.params.movieId);
+  const userKey = req.user?.id || String(req.body?.holderId || '').trim();
+  if (!userKey) {
+    res.status(400).json({ error: 'User or session key required.' });
+    return;
+  }
+
+  const existing = db
+    .prepare('SELECT movie_id FROM movie_interests WHERE movie_id = ? AND user_key = ?')
+    .get(movieId, userKey);
+
+  if (existing) {
+    db.prepare('DELETE FROM movie_interests WHERE movie_id = ? AND user_key = ?').run(movieId, userKey);
+  } else {
+    db.prepare('INSERT INTO movie_interests (movie_id, user_key, created_at) VALUES (?, ?, ?)').run(
+      movieId,
+      userKey,
+      new Date().toISOString()
+    );
+  }
+
+  const countRow = db
+    .prepare('SELECT COUNT(*) as cnt FROM movie_interests WHERE movie_id = ?')
+    .get(movieId) as { cnt: number };
+
+  res.json({ movieId, interested: !existing, count: countRow.cnt });
 });
 
 // ==================== ADMIN & CUSTOM MOVIES ====================
@@ -748,4 +1155,5 @@ if (fs.existsSync(DIST_DIR)) {
 server.listen(PORT, () => {
   console.log(`🎬 CineDistrict Full-Stack Server running on http://localhost:${PORT}`);
   startCatalogAutoRefreshScheduler();
+  startPostgresSyncScheduler(db);
 });

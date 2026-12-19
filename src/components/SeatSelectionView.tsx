@@ -6,23 +6,34 @@ import { findBestSeats, SeatCategoryFilter } from '../utils/bestSeats';
 import { TicketQrCode } from './TicketQrCode';
 import { downloadTicketPng } from '../utils/downloadTicket';
 import {
+  addWalletFunds,
+  deductWalletFunds,
+  getUserPreferences,
+  getWalletBalance,
+  subscribeWalletBalance,
+} from '../utils/wallet';
+import {
   createBookingApi,
+  createPaymentOrderApi,
   fetchShowSeatsApi,
   getHolderId,
   lockShowSeatsApi,
   makeShowKey,
   subscribeShowSeats,
   unlockShowSeatsApi,
+  verifyPaymentApi,
 } from '../services/api';
 import {
   ArrowLeft,
   ArrowRight,
+  Accessibility,
   Box,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   Download,
+  Landmark,
   LayoutGrid,
   Popcorn,
   ShieldCheck,
@@ -78,8 +89,26 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
   const [promoError, setPromoError] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'UPI / GPay' | 'Credit / Debit Card' | 'District Wallet'>('UPI / GPay');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'UPI / GPay' | 'Credit / Debit Card' | 'District Wallet' | 'NetBanking'
+  >('UPI / GPay');
+  const [upiApp, setUpiApp] = useState<'GPay' | 'PhonePe' | 'Paytm' | 'BHIM'>('GPay');
+  const [upiId, setUpiId] = useState(() => getUserPreferences().savedUpiId);
+  const [selectedBank, setSelectedBank] = useState<'HDFC Bank' | 'ICICI Bank' | 'SBI' | 'Axis Bank' | 'Kotak'>('HDFC Bank');
+  const [useSplitWallet, setUseSplitWallet] = useState(false);
+  const [lastTxnId, setLastTxnId] = useState<string | null>(null);
+  const [walletBalance, setWalletBalance] = useState<number>(() => getWalletBalance());
   const [confirmedTicket, setConfirmedTicket] = useState<BookingRecord | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      setWalletBalance(getWalletBalance());
+      const saved = getUserPreferences().savedUpiId;
+      if (saved) setUpiId((prev) => prev || saved);
+    };
+    sync();
+    return subscribeWalletBalance(sync);
+  }, []);
   const [holdSeconds, setHoldSeconds] = useState<number>(300);
   const [copiedTicket, setCopiedTicket] = useState(false);
   const [serverOccupied, setServerOccupied] = useState<Set<string>>(new Set());
@@ -122,28 +151,31 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
       unlockShowSeatsApi(showKey).catch(() => {});
       return;
     }
-    lockShowSeatsApi(showKey, selectedSeats).catch((err) => {
-      if (err instanceof Error && err.message) {
-        setBestSeatMsg(err.message);
-      }
-    });
+    lockShowSeatsApi(showKey, selectedSeats)
+      .then(() => setHoldSeconds(300))
+      .catch((err) => {
+        if (err instanceof Error && err.message) {
+          setBestSeatMsg(err.message);
+        }
+      });
   }, [selectedSeats, showKey, step]);
 
-  // 5-minute seat hold countdown during Snacks & Checkout
+  // 5-minute seat hold countdown whenever seats are held
   useEffect(() => {
-    if (step !== 'snacks' && step !== 'checkout') return;
+    if (step === 'ticket' || selectedSeats.length === 0) return;
     const timer = setInterval(() => {
       setHoldSeconds((prev) => {
         if (prev <= 1) {
           setStep('seats');
-          setBestSeatMsg('Seat hold timer expired. Please re-confirm your seats.');
+          setSelectedSeats([]);
+          setBestSeatMsg('Seat hold timer expired. Please select your seats again.');
           return 300;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [step]);
+  }, [step, selectedSeats.length]);
 
   const formatTimer = (secs: number) => {
     const m = String(Math.floor(secs / 60)).padStart(2, '0');
@@ -256,8 +288,34 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
     const snacksPayload = Object.entries(snackCounts)
       .filter(([, qty]) => qty > 0)
       .map(([itemId, quantity]) => ({ itemId, quantity }));
+    const txnId = `TXN-${Date.now().toString(36).toUpperCase().slice(-6)}-${Math.floor(
+      1000 + Math.random() * 9000
+    )}`;
+    const walletToDeduct =
+      paymentMethod === 'District Wallet'
+        ? grandTotal
+        : useSplitWallet
+        ? Math.min(walletBalance, grandTotal)
+        : 0;
+    const paymentLabel =
+      walletToDeduct > 0 && paymentMethod !== 'District Wallet'
+        ? `Wallet (₹${walletToDeduct}) + ${paymentMethod}`
+        : paymentMethod === 'NetBanking'
+        ? `NetBanking (${selectedBank})`
+        : paymentMethod;
 
     try {
+      const order = await createPaymentOrderApi({
+        seats: [...selectedSeats].sort(),
+        priceMultiplier: showtime.priceMultiplier,
+        snacks: snacksPayload,
+        promoCode: appliedPromo || undefined,
+      });
+      await verifyPaymentApi({
+        mode: order.mode,
+        razorpay_order_id: order.orderId,
+      });
+
       const { booking } = await createBookingApi({
         movieId: movie.id,
         movieTitle: movie.title,
@@ -299,9 +357,17 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
         discount: (booking as unknown as { discountAmount?: number }).discountAmount ?? discount,
         grandTotal: (booking as unknown as { totalAmount?: number }).totalAmount ?? grandTotal,
         bookedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        paymentMethod,
+        paymentMethod: paymentLabel,
         cancellationAvailable: theatre.cancellationAvailable,
       };
+      if (walletToDeduct > 0) {
+        deductWalletFunds(
+          walletToDeduct,
+          movie.title,
+          `${record.seats.join(', ')} • ${record.bookingId} (${txnId})`
+        );
+      }
+      setLastTxnId(txnId);
       setConfirmedTicket(record);
       onCompleteBooking(record);
       setStep('ticket');
@@ -311,6 +377,7 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
         setBestSeatMsg(msg);
         setStep('seats');
       } else {
+        await new Promise((r) => setTimeout(r, 650));
         const bookingId = `CD-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.floor(
           1000 + Math.random() * 9000
         )}`;
@@ -336,9 +403,17 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
           discount,
           grandTotal,
           bookedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          paymentMethod,
+          paymentMethod: paymentLabel,
           cancellationAvailable: theatre.cancellationAvailable,
         };
+        if (walletToDeduct > 0) {
+          deductWalletFunds(
+            walletToDeduct,
+            movie.title,
+            `${record.seats.join(', ')} • ${record.bookingId} (${txnId})`
+          );
+        }
+        setLastTxnId(txnId);
         setConfirmedTicket(record);
         onCompleteBooking(record);
         setStep('ticket');
@@ -400,6 +475,11 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                 <p className="text-[11px] uppercase tracking-wider text-zinc-400">Booking ID</p>
                 <p className="font-mono font-bold text-white mt-0.5">{confirmedTicket.bookingId}</p>
                 <p className="text-xs text-zinc-400">{confirmedTicket.paymentMethod}</p>
+                {lastTxnId && (
+                  <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                    Txn ID: {lastTxnId}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -428,9 +508,13 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
               <button
                 onClick={() => {
                   const summary = `${confirmedTicket.movieTitle} | ${confirmedTicket.theatreName} | ${confirmedTicket.dateLabel} ${confirmedTicket.showTime} | Seats: ${confirmedTicket.seats.join(', ')} | ID: ${confirmedTicket.bookingId}`;
-                  navigator.clipboard?.writeText(summary).catch(() => {});
-                  setCopiedTicket(true);
-                  setTimeout(() => setCopiedTicket(false), 2000);
+                  if (navigator.share) {
+                    navigator.share({ title: `${confirmedTicket.movieTitle} M-Ticket`, text: summary }).catch(() => {});
+                  } else {
+                    navigator.clipboard?.writeText(summary).catch(() => {});
+                    setCopiedTicket(true);
+                    setTimeout(() => setCopiedTicket(false), 2000);
+                  }
                 }}
                 className="w-full py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-white font-semibold text-xs sm:text-sm cursor-pointer inline-flex items-center justify-center gap-2"
               >
@@ -807,14 +891,50 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
               </div>
             )}
 
-            {/* Payment Method */}
+            {/* Showtime & Cancellation Info */}
             <div className="rounded-2xl bg-[#11141E] border border-white/10 p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-white">Payment Method</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Show &amp; Venue Details
+                  </p>
+                  <h3 className="font-display font-bold text-base text-white mt-0.5">
+                    {theatre.name}
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    {theatre.area}, {theatre.city} • {dateLabel} • {showtime.time} • {showtime.screen} ({showtime.format})
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  M-Ticket Ready
+                </span>
+              </div>
+
+              <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-sky-300 font-medium">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  {theatre.cancellationAvailable
+                    ? 'Free cancellation available up to 2 hours before showtime'
+                    : 'Standard booking • Non-refundable after confirmation'}
+                </span>
+                <span className="text-zinc-400">Instant QR on My Tickets</span>
+              </div>
+            </div>
+
+            {/* Payment Method */}
+            <div className="rounded-2xl bg-[#11141E] border border-white/10 p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display font-bold text-base text-white">Payment Method</h3>
+                <span className="text-[11px] font-semibold text-zinc-400">Select any option</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {(
                   [
                     { label: 'UPI / GPay', icon: Smartphone },
                     { label: 'Credit / Debit Card', icon: CreditCard },
+                    { label: 'NetBanking', icon: Landmark },
                     { label: 'District Wallet', icon: Wallet },
                   ] as const
                 ).map(({ label, icon: Icon }) => {
@@ -823,17 +943,172 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                     <button
                       key={label}
                       onClick={() => setPaymentMethod(label)}
-                      className={`p-3.5 rounded-xl border flex items-center gap-2.5 text-sm font-semibold transition-all cursor-pointer ${
+                      className={`p-3 rounded-xl border flex items-center gap-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                         active
                           ? 'bg-[#F84464]/15 border-[#F84464] text-white'
                           : 'bg-white/[0.03] border-white/10 text-zinc-300 hover:bg-white/[0.07]'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 ${active ? 'text-[#F84464]' : 'text-zinc-400'}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#F84464]' : 'text-zinc-400'}`} />
                       <span className="truncate">{label}</span>
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Selected Method Details */}
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+                {paymentMethod === 'UPI / GPay' && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['GPay', 'PhonePe', 'Paytm', 'BHIM'] as const).map((app) => (
+                        <button
+                          key={app}
+                          type="button"
+                          onClick={() => setUpiApp(app)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                            upiApp === app
+                              ? 'bg-[#F84464]/15 border-[#F84464] text-[#FF6B84]'
+                              : 'bg-white/[0.04] border-white/10 text-zinc-300'
+                          }`}
+                        >
+                          {app}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder={`Optional ${upiApp} UPI ID (e.g. name@okaxis)`}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/15 text-sm sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                    />
+                  </>
+                )}
+
+                {paymentMethod === 'Credit / Debit Card' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Card Number (Demo •••• 4242)"
+                      className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/15 text-sm sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="MM / YY"
+                      className="px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/15 text-sm sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                    />
+                    <input
+                      type="password"
+                      placeholder="CVV"
+                      maxLength={4}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/15 text-sm sm:text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#F84464]"
+                    />
+                  </div>
+                )}
+
+                {paymentMethod === 'NetBanking' && (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      Select Your Bank
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {(['HDFC Bank', 'ICICI Bank', 'SBI', 'Axis Bank', 'Kotak'] as const).map(
+                        (bank) => (
+                          <button
+                            key={bank}
+                            type="button"
+                            onClick={() => setSelectedBank(bank)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                              selectedBank === bank
+                                ? 'bg-[#F84464]/15 border-[#F84464] text-[#FF6B84]'
+                                : 'bg-white/[0.04] border-white/10 text-zinc-300'
+                            }`}
+                          >
+                            {bank}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {paymentMethod === 'District Wallet' && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-white">
+                        CineDistrict Wallet • Instant 1-Tap Pay
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full border font-bold ${
+                          walletBalance >= grandTotal
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                            : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                        }`}
+                      >
+                        Balance: ₹{walletBalance.toLocaleString('en-IN')} Available
+                      </span>
+                    </div>
+
+                    {walletBalance < grandTotal && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs">
+                        <span className="text-rose-300 font-medium">
+                          Need ₹{(grandTotal - walletBalance).toLocaleString('en-IN')} more to pay with Wallet
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {walletBalance > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUseSplitWallet(true);
+                                setPaymentMethod('UPI / GPay');
+                              }}
+                              className="px-3 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-zinc-200 font-bold cursor-pointer"
+                            >
+                              Split with UPI
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              addWalletFunds(
+                                Math.ceil((grandTotal - walletBalance) / 100) * 100,
+                                'Wallet Top-up',
+                                'Quick Checkout Top-up'
+                              )
+                            }
+                            className="px-3 py-1 rounded-lg bg-[#F84464] hover:brightness-110 text-white font-bold cursor-pointer"
+                          >
+                            + Add ₹{(Math.ceil((grandTotal - walletBalance) / 100) * 100).toLocaleString('en-IN')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod !== 'District Wallet' && walletBalance > 0 && (
+                  <label className="flex items-center justify-between gap-3 pt-2.5 border-t border-white/10 text-xs cursor-pointer">
+                    <span className="font-medium text-zinc-200">
+                      Split Pay: Use{' '}
+                      <span className="font-bold text-emerald-400">
+                        ₹{Math.min(walletBalance, grandTotal).toLocaleString('en-IN')}
+                      </span>{' '}
+                      from District Wallet (Avail: ₹{walletBalance.toLocaleString('en-IN')})
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={useSplitWallet}
+                      onChange={(e) => setUseSplitWallet(e.target.checked)}
+                      className="accent-[#F84464] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-emerald-400 font-medium pt-1">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>100% Safe Demo Checkout • Instant M-Ticket &amp; QR Confirmation</span>
               </div>
             </div>
           </div>
@@ -902,20 +1177,87 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                     <Sparkles className="w-3 h-3" /> {PROMO_CODES[appliedPromo].label} applied!
                   </p>
                 )}
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {Object.keys(PROMO_CODES).map((code) => {
+                    const isApplied = appliedPromo === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => {
+                          if (isApplied) {
+                            setAppliedPromo(null);
+                            setPromoInput('');
+                          } else {
+                            setPromoInput(code);
+                            setAppliedPromo(code);
+                            setPromoError('');
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                          isApplied
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:border-[#F84464]/50'
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-zinc-300">Amount Payable</span>
-                <span className="font-display text-2xl font-extrabold text-white">₹{grandTotal}</span>
-              </div>
+              {(() => {
+                const splitWalletAmt =
+                  paymentMethod !== 'District Wallet' && useSplitWallet
+                    ? Math.min(walletBalance, grandTotal)
+                    : 0;
+                const remainingPayable = Math.max(0, grandTotal - splitWalletAmt);
+                return (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium text-zinc-300">Amount Payable</span>
+                        <span className="font-display text-2xl font-extrabold text-white">
+                          ₹{remainingPayable}
+                        </span>
+                      </div>
+                      {splitWalletAmt > 0 && (
+                        <p className="text-[11px] text-emerald-400 text-right font-medium">
+                          Includes ₹{splitWalletAmt} from District Wallet (Total ₹{grandTotal})
+                        </p>
+                      )}
+                    </div>
 
-              <button
-                onClick={handleConfirmPayment}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#F84464] to-[#E12D4E] hover:brightness-110 text-white font-bold text-sm shadow-xl shadow-[#F84464]/25 transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Pay ₹{grandTotal} &amp; Confirm Tickets
-              </button>
+                    <button
+                      onClick={handleConfirmPayment}
+                      disabled={
+                        isSubmittingBooking ||
+                        (paymentMethod === 'District Wallet' && walletBalance < grandTotal)
+                      }
+                      className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#F84464] to-[#E12D4E] hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm shadow-xl shadow-[#F84464]/25 transition-all cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      {isSubmittingBooking ? (
+                        <>
+                          <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                          <span>Processing Payment...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>
+                            {paymentMethod === 'District Wallet' && walletBalance < grandTotal
+                              ? 'Insufficient Wallet Balance'
+                              : remainingPayable === 0 && splitWalletAmt > 0
+                              ? `Pay ₹${splitWalletAmt} via Wallet & Confirm`
+                              : `Pay ₹${remainingPayable} & Confirm Tickets`}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1074,6 +1416,9 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-amber-400" /> Couple recliners in pairs
                   </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Accessibility className="w-3 h-3 text-sky-400" /> Wheelchair accessible
+                  </span>
                 </div>
               </div>
 
@@ -1163,8 +1508,16 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
             <div className="p-4 sm:p-5 border-t border-white/10 bg-[#090B10] pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3">
               <div className="flex items-end justify-between">
                 <div>
-                  <p className="text-xs font-semibold text-zinc-300">
-                    {selectedSeats.length} {selectedSeats.length === 1 ? 'ticket' : 'tickets'}
+                  <p className="text-xs font-semibold text-zinc-300 flex items-center gap-2">
+                    <span>
+                      {selectedSeats.length} {selectedSeats.length === 1 ? 'ticket' : 'tickets'}
+                    </span>
+                    {selectedSeats.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[10px] font-mono text-amber-300">
+                        <Clock className="w-2.5 h-2.5" />
+                        {formatTimer(holdSeconds)}
+                      </span>
+                    )}
                   </p>
                   <p className="text-[11px] text-zinc-500">+ fees ₹{convenienceFee}</p>
                 </div>
@@ -1313,6 +1666,7 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                         const seatId = `${row}${col}`;
                         const isOccupied = occupiedSeats.has(seatId);
                         const isSelected = selectedSeats.includes(seatId);
+                        const isAccessible = seatId === 'J1' || seatId === 'J12';
 
                         return (
                           <React.Fragment key={seatId}>
@@ -1320,16 +1674,22 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
                             <button
                               disabled={isOccupied}
                               onClick={() => toggleSeat(seatId)}
-                              title={`${seatId} • ₹${tierPrice}`}
+                              title={`${seatId}${isAccessible ? ' (Wheelchair Accessible)' : ''} • ₹${tierPrice}`}
                               className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center ${
                                 isOccupied
-                                  ? 'bg-white/[0.04] text-zinc-600 cursor-not-allowed border border-white/[0.04]'
+                                  ? 'seat-sold bg-white/[0.04] text-zinc-600 cursor-not-allowed border border-white/[0.04]'
                                   : isSelected
-                                  ? 'bg-[#F84464] text-white border border-[#FF6B84] shadow-md shadow-[#F84464]/40 scale-105 cursor-pointer'
-                                  : 'bg-white/[0.03] hover:bg-emerald-500/20 text-zinc-300 border border-emerald-500/40 cursor-pointer'
+                                  ? 'bg-[#2DD4BF] text-black shadow-md ring-2 ring-[#2DD4BF]/40'
+                                  : isAccessible
+                                  ? 'bg-sky-500/15 border border-sky-400/50 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
+                                  : 'seat-available bg-white/[0.08] border border-emerald-500/45 text-zinc-200 hover:border-[#2DD4BF] cursor-pointer'
                               }`}
                             >
-                              {col}
+                              {isAccessible && !isSelected && !isOccupied ? (
+                                <Accessibility className="w-3.5 h-3.5" />
+                              ) : (
+                                col
+                              )}
                             </button>
                           </React.Fragment>
                         );
@@ -1352,15 +1712,15 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
           {/* Legend */}
           <div className="flex items-center justify-center gap-6 pt-2 text-xs text-zinc-400">
             <span className="inline-flex items-center gap-2">
-              <span className="w-4 h-4 rounded border border-emerald-500/40 bg-white/[0.03]" />
+              <span className="seat-available w-4 h-4 rounded border border-emerald-500/45 bg-white/[0.08]" />
               Available
             </span>
             <span className="inline-flex items-center gap-2">
-              <span className="w-4 h-4 rounded bg-[#F84464]" />
+              <span className="w-4 h-4 rounded bg-[#2DD4BF] ring-2 ring-[#2DD4BF]/35" />
               Selected
             </span>
             <span className="inline-flex items-center gap-2">
-              <span className="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.04]" />
+              <span className="seat-sold w-4 h-4 rounded bg-white/[0.04] border border-white/[0.04]" />
               Sold
             </span>
           </div>
@@ -1370,17 +1730,44 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
       {/* Sticky Bottom Checkout Bar */}
       {selectedSeats.length > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-30 border-t border-white/15 bg-[#0D1017]/95 pb-[env(safe-area-inset-bottom)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-zinc-400">
-                {selectedSeats.length} Seat{selectedSeats.length > 1 ? 's' : ''}:{' '}
-                <span className="text-white font-semibold">{selectedSeats.join(', ')}</span>
-              </p>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 mr-1">
+                  {selectedSeats.length} Seat{selectedSeats.length > 1 ? 's' : ''}:
+                </span>
+                {selectedSeats.map((s) => (
+                  <span
+                    key={s}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-0.5 rounded-lg bg-[#2DD4BF]/15 border border-[#2DD4BF]/40 text-xs font-bold text-[#2DD4BF]"
+                  >
+                    <span>
+                      {s} (₹{getSeatPrice(s)})
+                    </span>
+                    <button
+                      onClick={() => toggleSeat(s)}
+                      className="px-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+                      aria-label={`Remove seat ${s}`}
+                      title={`Remove seat ${s}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {selectedSeats.length > 1 && (
+                  <button
+                    onClick={() => setSelectedSeats([])}
+                    className="text-[11px] font-semibold text-rose-400 hover:underline ml-1 cursor-pointer"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
               <p className="font-display text-xl font-extrabold text-white">₹{ticketTotal}</p>
             </div>
             <button
               onClick={() => setStep('snacks')}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#F84464] to-[#E12D4E] hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-[#F84464]/30 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#F84464] to-[#E12D4E] hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-[#F84464]/30 cursor-pointer shrink-0"
             >
               <Popcorn className="w-4 h-4" />
               Next: Add Snacks

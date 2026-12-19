@@ -1,5 +1,22 @@
 const posterCache = new Map<string, string>();
 const inflightCache = new Map<string, Promise<string | null>>();
+const MAX_CONCURRENT_POSTERS = 4;
+let activePosterTasks = 0;
+const posterWaitQueue: (() => void)[] = [];
+
+async function withPosterSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activePosterTasks >= MAX_CONCURRENT_POSTERS) {
+    await new Promise<void>((resolve) => posterWaitQueue.push(resolve));
+  }
+  activePosterTasks++;
+  try {
+    return await fn();
+  } finally {
+    activePosterTasks--;
+    const next = posterWaitQueue.shift();
+    if (next) next();
+  }
+}
 
 function optimizeImdbPoster(url: string): string {
   return url.replace(/\._V1_.*\.(jpg|jpeg|png)$/i, '._V1_UX500_.$1');
@@ -63,12 +80,43 @@ async function fetchWikipediaPoster(title: string): Promise<string | null> {
   }
 }
 
+async function fetchWikipediaPageThumb(wikiTitle: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+        wikiTitle
+      )}&redirects=1&prop=pageimages&pilicense=any&pithumbsize=400&format=json&origin=*`
+    );
+    if (res.ok) {
+      const data = (await res.json()) as {
+        query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+      };
+      const pages = Object.values(data.query?.pages || {});
+      const thumb = pages.find((p) => p.thumbnail?.source)?.thumbnail?.source;
+      if (thumb) return thumb;
+    }
+
+    const restRes = await fetch(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`
+    );
+    if (!restRes.ok) return null;
+    const restData = (await restRes.json()) as {
+      thumbnail?: { source?: string };
+      originalimage?: { source?: string };
+    };
+    return restData.thumbnail?.source || restData.originalimage?.source || null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchImdbPoster(title: string): Promise<string | null> {
   try {
     const clean = title.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
     if (clean.length < 2) return null;
+    const shard = /[a-z0-9]/.test(clean[0]) ? clean[0] : 'x';
     const res = await fetch(
-      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(clean)}.json`
+      `https://v3.sg.media-imdb.com/suggestion/${shard}/${encodeURIComponent(clean)}.json`
     );
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -76,12 +124,23 @@ async function fetchImdbPoster(title: string): Promise<string | null> {
     };
     const normTarget = normalizePosterTitle(title);
     const normBase = normalizePosterTitle(title.split(':')[0]);
-    const candidates = (data.d || []).filter((item) => {
-      if (!item.id?.startsWith('tt') || !item.i?.imageUrl) return false;
-      if (item.qid !== 'movie' && item.q !== 'feature') return false;
+    const validMovies = (data.d || []).filter(
+      (item) =>
+        Boolean(item.id?.startsWith('tt') && item.i?.imageUrl) &&
+        (item.qid === 'movie' ||
+          item.qid === 'tvMovie' ||
+          /feature|movie/i.test(item.q || ''))
+    );
+    let candidates = validMovies.filter((item) => {
       const itemNorm = normalizePosterTitle(item.l || '');
       return itemNorm === normTarget || itemNorm === normBase;
     });
+    if (candidates.length === 0 && normTarget.length >= 4) {
+      candidates = validMovies.filter((item) => {
+        const itemNorm = normalizePosterTitle(item.l || '');
+        return itemNorm.includes(normTarget) || normTarget.includes(itemNorm);
+      });
+    }
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => (b.y || 0) - (a.y || 0));
     return candidates[0].i?.imageUrl ? optimizeImdbPoster(candidates[0].i.imageUrl) : null;
@@ -115,7 +174,11 @@ async function fetchItunesPoster(title: string): Promise<string | null> {
  * Resolves a working poster URL for a movie when its primary posterImage is missing or fails to load.
  * When `requireCors` is true (for WebGL CanvasTexture), prioritizes Wikipedia thumbnails and falls back to /api/poster-proxy.
  */
-export function resolveMoviePoster(title: string, requireCors = false): Promise<string | null> {
+export function resolveMoviePoster(
+  title: string,
+  requireCors = false,
+  wikiTitle?: string
+): Promise<string | null> {
   const cacheKey = `${requireCors ? 'cors:' : ''}${title.toLowerCase().trim()}`;
   const cached = posterCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
@@ -123,7 +186,14 @@ export function resolveMoviePoster(title: string, requireCors = false): Promise<
   const existing = inflightCache.get(cacheKey);
   if (existing) return existing;
 
-  const task = (async () => {
+  const task = withPosterSlot(async () => {
+    if (wikiTitle) {
+      const exactWikiThumb = await fetchWikipediaPageThumb(wikiTitle);
+      if (exactWikiThumb) {
+        posterCache.set(cacheKey, exactWikiThumb);
+        return exactWikiThumb;
+      }
+    }
     const wikiUrl = await fetchWikipediaPoster(title);
     if (wikiUrl) {
       posterCache.set(cacheKey, wikiUrl);
@@ -146,7 +216,39 @@ export function resolveMoviePoster(title: string, requireCors = false): Promise<
       return finalUrl;
     }
     return null;
-  })().finally(() => {
+  }).finally(() => {
+    inflightCache.delete(cacheKey);
+  });
+
+  inflightCache.set(cacheKey, task);
+  return task;
+}
+
+/**
+ * Fallback resolver used when a primary image URL fails to load in <img> (e.g. Wikimedia 429).
+ * Skips Wikipedia and tries IMDb + iTunes directly.
+ */
+export function resolveMoviePosterFallback(title: string): Promise<string | null> {
+  const cacheKey = `fb:${title.toLowerCase().trim()}`;
+  const cached = posterCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = inflightCache.get(cacheKey);
+  if (existing) return existing;
+
+  const task = withPosterSlot(async () => {
+    const imdbUrl = await fetchImdbPoster(title);
+    if (imdbUrl) {
+      posterCache.set(cacheKey, imdbUrl);
+      return imdbUrl;
+    }
+    const itunesUrl = await fetchItunesPoster(title);
+    if (itunesUrl) {
+      posterCache.set(cacheKey, itunesUrl);
+      return itunesUrl;
+    }
+    return null;
+  }).finally(() => {
     inflightCache.delete(cacheKey);
   });
 

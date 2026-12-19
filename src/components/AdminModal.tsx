@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X, ShieldCheck, IndianRupee, Ticket, Users, Lock, Plus, Trash2 } from 'lucide-react';
-import { Language, Movie } from '../types/cinema';
+import { X, ShieldCheck, IndianRupee, Ticket, Users, Lock, Plus, Trash2, Building2, QrCode, CheckCircle2, XCircle } from 'lucide-react';
+import { City, Language, Movie, Theatre } from '../types/cinema';
 import { LANGUAGES } from '../data/movies';
+import { CITIES } from '../data/theatres';
 import {
   createAdminMovieApi,
+  createAdminTheatreApi,
   deleteAdminMovieApi,
+  deleteAdminTheatreApi,
   fetchAdminStatsApi,
+  fetchTheatresApi,
+  verifyTicketApi,
 } from '../services/api';
 
 interface AdminModalProps {
@@ -40,6 +45,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [posterImage, setPosterImage] = useState('');
   const [director, setDirector] = useState('');
   const [synopsis, setSynopsis] = useState('');
+  const [theatres, setTheatres] = useState<Theatre[]>([]);
+  const [thName, setThName] = useState('');
+  const [thChain, setThChain] = useState('PVR ICON');
+  const [thCity, setThCity] = useState<City>('Kolkata');
+  const [thArea, setThArea] = useState('');
+  const [verifyInput, setVerifyInput] = useState('');
+  const [verifyResult, setVerifyResult] = useState<{
+    valid: boolean;
+    status: string;
+    bookingId: string;
+    movieTitle: string;
+    theatreName: string;
+    showTime: string;
+    dateLabel: string;
+    seats: string[];
+  } | null>(null);
+  const [verifyError, setVerifyError] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +70,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     fetchAdminStatsApi()
       .then(setStats)
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load stats'));
+    fetchTheatresApi()
+      .then(({ theatres: list }) => setTheatres(list))
+      .catch(() => {});
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -106,13 +131,57 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const handleAddTheatre = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!thName.trim() || !thArea.trim()) return;
+    setError('');
+    try {
+      const { theatre } = await createAdminTheatreApi({
+        name: thName.trim(),
+        chain: thChain.trim() || 'CineDistrict',
+        city: thCity,
+        area: thArea.trim(),
+        distanceKm: 3.2,
+      });
+      setTheatres((prev) => [theatre, ...prev]);
+      setThName('');
+      setThArea('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add theatre');
+    }
+  };
+
+  const handleDeleteTheatre = async (id: string) => {
+    try {
+      await deleteAdminTheatreApi(id);
+      setTheatres((prev) => prev.filter((t) => t.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete theatre');
+    }
+  };
+
+  const handleVerifyTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = verifyInput.trim();
+    if (!raw) return;
+    setVerifyError('');
+    setVerifyResult(null);
+    const [bId, sig] = raw.split('|');
+    try {
+      const res = await verifyTicketApi(bId, sig);
+      setVerifyResult(res);
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Ticket not found');
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#11141E] border border-white/15 p-6 sm:p-7 shadow-2xl space-y-6"
+        className="theme-surface w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#11141E] border border-white/15 p-6 sm:p-7 shadow-2xl space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between">
@@ -255,6 +324,126 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* Database Theatres Management */}
+        <form onSubmit={handleAddTheatre} className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+          <h3 className="font-display text-sm font-bold text-white flex items-center gap-1.5">
+            <Building2 className="w-4 h-4 text-amber-400" /> Add Theatre to Database ({theatres.length} active)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              required
+              value={thName}
+              onChange={(e) => setThName(e.target.value)}
+              placeholder="Theatre Name (e.g. INOX Quest Mall)"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+            <input
+              type="text"
+              value={thChain}
+              onChange={(e) => setThChain(e.target.value)}
+              placeholder="Chain (e.g. INOX, PVR)"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+            <select
+              value={thCity}
+              onChange={(e) => setThCity(e.target.value as City)}
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            >
+              {CITIES.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              required
+              value={thArea}
+              onChange={(e) => setThArea(e.target.value)}
+              placeholder="Area / Locality (e.g. Ballygunge)"
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[#F84464]"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-bold cursor-pointer"
+            >
+              Add Theatre
+            </button>
+            <span className="text-[11px] text-zinc-400">Stored in SQLite &amp; live across bookings</span>
+          </div>
+          {theatres.length > 0 && (
+            <div className="max-h-32 overflow-y-auto space-y-1.5 pt-2 border-t border-white/10">
+              {theatres.slice(0, 8).map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-black/30 text-xs"
+                >
+                  <span className="text-zinc-200 truncate">
+                    <strong className="text-white">{t.name}</strong> • {t.area}, {t.city}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTheatre(t.id)}
+                    className="p-1 text-red-400 hover:bg-red-500/15 rounded cursor-pointer shrink-0"
+                    aria-label="Delete theatre"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </form>
+
+        {/* Gate M-Ticket QR Verifier */}
+        <form onSubmit={handleVerifyTicket} className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+          <h3 className="font-display text-sm font-bold text-white flex items-center gap-1.5">
+            <QrCode className="w-4 h-4 text-emerald-400" /> Gate M-Ticket Verifier
+          </h3>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={verifyInput}
+              onChange={(e) => setVerifyInput(e.target.value)}
+              placeholder="Enter Booking ID (e.g. BMS-123456)"
+              className="flex-1 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-emerald-400 font-mono"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold cursor-pointer shrink-0"
+            >
+              Verify
+            </button>
+          </div>
+          {verifyError && <p className="text-xs text-red-400">{verifyError}</p>}
+          {verifyResult && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                verifyResult.valid
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                  : 'bg-red-500/10 border-red-500/30 text-red-200'
+              }`}
+            >
+              {verifyResult.valid ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <XCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <div className="font-bold">
+                  {verifyResult.valid ? 'VALID M-TICKET' : `INVALID (${verifyResult.status})`} • {verifyResult.bookingId}
+                </div>
+                <div className="mt-0.5 opacity-90">
+                  {verifyResult.movieTitle} • {verifyResult.theatreName} • {verifyResult.dateLabel} {verifyResult.showTime} • Seats: {verifyResult.seats.join(', ')}
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
 
         {/* Recent Bookings Table */}
         {stats && stats.recentBookings.length > 0 && (

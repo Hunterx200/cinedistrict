@@ -2,9 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
+import { THEATRES } from '../src/data/theatres';
+import { restoreDatabaseFromPostgres } from './pgSync';
 
 const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
+
+await restoreDatabaseFromPostgres();
 
 const DB_PATH = path.join(DATA_DIR, 'cinedistrict.db');
 export const db = new DatabaseSync(DB_PATH);
@@ -87,7 +91,57 @@ db.exec(`
     payload_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS otp_codes (
+    identifier TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (identifier, channel)
+  );
+
+  CREATE TABLE IF NOT EXISTS theatres (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    chain TEXT NOT NULL,
+    city TEXT NOT NULL,
+    area TEXT NOT NULL,
+    distance_km REAL NOT NULL,
+    amenities_json TEXT NOT NULL,
+    cancellation_available INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS movie_interests (
+    movie_id TEXT NOT NULL,
+    user_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (movie_id, user_key)
+  );
 `);
+
+// Safely add phone & profile preference columns for existing databases
+try {
+  db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+} catch {
+  // column already exists
+}
+try {
+  db.exec('ALTER TABLE users ADD COLUMN preferred_city TEXT');
+} catch {
+  // column already exists
+}
+try {
+  db.exec('ALTER TABLE users ADD COLUMN preferred_language TEXT');
+} catch {
+  // column already exists
+}
+try {
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL');
+} catch {
+  // index already exists
+}
 
 // Seed demo admin & standard user if users table is empty
 const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
@@ -139,6 +193,29 @@ if (reviewCount.count === 0) {
     'Gripping cat-and-mouse thriller with powerhouse performances.',
     now
   );
+}
+
+// Seed theatres from static catalog if theatres table is empty
+const theatreCount = db.prepare('SELECT COUNT(*) as count FROM theatres').get() as { count: number };
+if (theatreCount.count === 0) {
+  const now = new Date().toISOString();
+  const insertTheatre = db.prepare(
+    `INSERT INTO theatres (id, name, chain, city, area, distance_km, amenities_json, cancellation_available, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const t of THEATRES) {
+    insertTheatre.run(
+      t.id,
+      t.name,
+      t.chain,
+      t.city,
+      t.area,
+      t.distanceKm,
+      JSON.stringify(t.amenities),
+      t.cancellationAvailable ? 1 : 0,
+      now
+    );
+  }
 }
 
 export function cleanExpiredLocks() {

@@ -20,11 +20,11 @@ export const CityModal: React.FC<CityModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-3xl bg-[#11141E] border border-white/15 p-6 shadow-2xl"
+        className="theme-surface w-full max-w-lg rounded-3xl bg-[#11141E] border border-white/15 p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">

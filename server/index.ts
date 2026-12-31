@@ -172,6 +172,78 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'CineDistrict API', timestamp: new Date().toISOString() });
 });
 
+// ==================== SERVER-SIDE YOUTUBE TRAILER RESOLVER ====================
+const serverTrailerCache = new Map<string, string>();
+
+app.get('/api/trailer', async (req, res) => {
+  const title = String(req.query.title || '').trim();
+  const year = String(req.query.year || '').trim();
+  const skipParam = String(req.query.skip || '').trim();
+  const skipIds = new Set(skipParam ? skipParam.split(',').map((s) => s.trim()) : []);
+  if (!title) {
+    res.status(400).json({ error: 'Missing title' });
+    return;
+  }
+
+  const cacheKey = `${title.toLowerCase()}|${year}`;
+  const cached = serverTrailerCache.get(cacheKey);
+  if (cached && !skipIds.has(cached)) {
+    res.json({ youtubeTrailerId: cached });
+    return;
+  }
+
+  const q = `${title} ${year} official trailer`.trim();
+  try {
+    const ytRes = await fetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      }
+    );
+    if (ytRes.ok) {
+      const html = await ytRes.text();
+      const matches = Array.from(html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g));
+      const candidateIds: string[] = [];
+      for (const m of matches) {
+        const id = m[1];
+        if (id && !skipIds.has(id) && !candidateIds.includes(id)) {
+          candidateIds.push(id);
+        }
+        if (candidateIds.length >= 8) break;
+      }
+
+      for (const id of candidateIds) {
+        try {
+          const oRes = await fetch(
+            `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`
+          );
+          if (oRes.ok) {
+            serverTrailerCache.set(cacheKey, id);
+            res.json({ youtubeTrailerId: id });
+            return;
+          }
+        } catch {
+          // try next candidate
+        }
+      }
+
+      if (candidateIds[0]) {
+        serverTrailerCache.set(cacheKey, candidateIds[0]);
+        res.json({ youtubeTrailerId: candidateIds[0] });
+        return;
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  res.json({ youtubeTrailerId: null });
+});
+
 // ==================== CORS IMAGE PROXY FOR 3D WEBGL POSTERS ====================
 const ALLOWED_POSTER_HOSTS = [
   'm.media-amazon.com',

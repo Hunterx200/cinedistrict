@@ -247,6 +247,23 @@ export async function enrichOpenMovieTrailer(
         : '';
     const q = encodeURIComponent(`${movie.title} ${yearHint} official trailer`.trim());
 
+    // 1. Prefer our own backend /api/trailer (no CORS issues on Render/production)
+    try {
+      const skipQuery = skipIds && skipIds.size > 0 ? `&skip=${encodeURIComponent(Array.from(skipIds).join(','))}` : '';
+      const serverRes = await fetch(
+        `/api/trailer?title=${encodeURIComponent(movie.title)}&year=${encodeURIComponent(yearHint)}${skipQuery}`
+      );
+      if (serverRes.ok) {
+        const serverData = (await serverRes.json()) as { youtubeTrailerId?: string | null };
+        if (serverData.youtubeTrailerId && !skipIds?.has(serverData.youtubeTrailerId)) {
+          trailerCache.set(movie.id, serverData.youtubeTrailerId);
+          return { ...movie, youtubeTrailerId: serverData.youtubeTrailerId };
+        }
+      }
+    } catch {
+      // Fallback to Piped instances below
+    }
+
     let items: { url?: string; title?: string }[] = [];
     for (const base of PIPED_INSTANCES) {
       try {

@@ -35,6 +35,7 @@ app.use(
   helmet({
     contentSecurityPolicy: false,
     crossOriginResourcePolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   })
 );
 const allowedOrigin = process.env.CLIENT_URL?.trim();

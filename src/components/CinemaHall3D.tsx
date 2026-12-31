@@ -372,6 +372,7 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
       iframe.style.height = '100%';
       iframe.style.border = 'none';
       iframe.style.pointerEvents = 'none';
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
       iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
       iframe.onload = () => {
         iframe.contentWindow?.postMessage(JSON.stringify({ event: 'listening' }), '*');

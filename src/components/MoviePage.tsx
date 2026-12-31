@@ -374,6 +374,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
         {activeYoutubeId ? (
           <iframe
             ref={iframeRef}
+            referrerPolicy="strict-origin-when-cross-origin"
             onLoad={() => {
               iframeRef.current?.contentWindow?.postMessage(
                 JSON.stringify({ event: 'listening' }),

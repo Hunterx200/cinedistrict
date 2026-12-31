@@ -325,7 +325,7 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
 
     const scene = new THREE.Scene();
     const hasYtTrailer = Boolean(movie.youtubeTrailerId);
-    const hasItunesVideo = !hasYtTrailer && Boolean(movie.trailerVideoUrl);
+    const hasItunesVideo = !hasYtTrailer && movie.id.startsWith('itunes-') && Boolean(movie.trailerVideoUrl);
     const hasCssScreen = hasYtTrailer || hasItunesVideo;
     // Transparent WebGL background when CSS3D trailer screen sits behind it
     scene.background = hasCssScreen ? null : new THREE.Color('#07090E');
@@ -941,7 +941,7 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
           <span>House lights</span>
         </button>
 
-        {(movie.youtubeTrailerId || movie.trailerVideoUrl) && (
+        {(movie.youtubeTrailerId || (movie.id.startsWith('itunes-') && movie.trailerVideoUrl)) && (
           <button
             onClick={() => {
               const nextMuted = !isTrailerMuted;

@@ -247,30 +247,6 @@ export async function enrichOpenMovieTrailer(
         : '';
     const q = encodeURIComponent(`${movie.title} ${yearHint} official trailer`.trim());
 
-    // 1. Prefer our own backend /api/trailer (TMDB -> YouTube -> iTunes MP4)
-    let serverVideoUrl: string | undefined;
-    try {
-      const skipQuery = skipIds && skipIds.size > 0 ? `&skip=${encodeURIComponent(Array.from(skipIds).join(','))}` : '';
-      const serverRes = await fetch(
-        `/api/trailer?title=${encodeURIComponent(movie.title)}&year=${encodeURIComponent(yearHint)}${skipQuery}`
-      );
-      if (serverRes.ok) {
-        const serverData = (await serverRes.json()) as {
-          youtubeTrailerId?: string | null;
-          trailerVideoUrl?: string | null;
-        };
-        if (serverData.youtubeTrailerId && !skipIds?.has(serverData.youtubeTrailerId)) {
-          trailerCache.set(movie.id, serverData.youtubeTrailerId);
-          return { ...movie, youtubeTrailerId: serverData.youtubeTrailerId };
-        }
-        if (serverData.trailerVideoUrl) {
-          serverVideoUrl = serverData.trailerVideoUrl;
-        }
-      }
-    } catch {
-      // Fallback to Piped instances below
-    }
-
     let items: { url?: string; title?: string }[] = [];
     for (const base of PIPED_INSTANCES) {
       try {
@@ -287,50 +263,32 @@ export async function enrichOpenMovieTrailer(
         // try next Piped instance
       }
     }
+    if (items.length === 0) return { ...movie, youtubeTrailerId: undefined };
 
-    if (items.length > 0) {
-      const prioritized = [
-        ...items.filter((it) => it.url && /trailer|teaser/i.test(it.title || '')),
-        ...items.filter((it) => it.url && !/trailer|teaser/i.test(it.title || '')),
-      ];
+    const prioritized = [
+      ...items.filter((it) => it.url && /trailer|teaser/i.test(it.title || '')),
+      ...items.filter((it) => it.url && !/trailer|teaser/i.test(it.title || '')),
+    ];
 
-      const candidateIds: string[] = [];
-      for (const it of prioritized) {
-        const m = it.url?.match(/v=([a-zA-Z0-9_-]{11})/);
-        if (m?.[1] && !skipIds?.has(m[1]) && !candidateIds.includes(m[1])) {
-          candidateIds.push(m[1]);
-        }
-        if (candidateIds.length >= 8) break;
+    const candidateIds: string[] = [];
+    for (const it of prioritized) {
+      const m = it.url?.match(/v=([a-zA-Z0-9_-]{11})/);
+      if (m?.[1] && !skipIds?.has(m[1]) && !candidateIds.includes(m[1])) {
+        candidateIds.push(m[1]);
       }
+      if (candidateIds.length >= 8) break;
+    }
 
-      for (const id of candidateIds) {
-        if (await isYoutubeEmbeddable(id)) {
-          trailerCache.set(movie.id, id);
-          return { ...movie, youtubeTrailerId: id };
-        }
+    for (const id of candidateIds) {
+      if (await isYoutubeEmbeddable(id)) {
+        trailerCache.set(movie.id, id);
+        return { ...movie, youtubeTrailerId: id };
       }
     }
 
-    if (serverVideoUrl) {
-      return { ...movie, youtubeTrailerId: undefined, trailerVideoUrl: serverVideoUrl };
-    }
-
-    // Client-side iTunes trailer fallback if server didn't return one
-    try {
-      const itRes = await fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(movie.title)}&entity=movie&limit=5`
-      );
-      if (itRes.ok) {
-        const itData = (await itRes.json()) as {
-          results?: { previewUrl?: string }[];
-        };
-        const preview = (itData.results || []).find((r) => Boolean(r.previewUrl))?.previewUrl;
-        if (preview) {
-          return { ...movie, youtubeTrailerId: undefined, trailerVideoUrl: preview };
-        }
-      }
-    } catch {
-      // ignore
+    if (candidateIds[0]) {
+      trailerCache.set(movie.id, candidateIds[0]);
+      return { ...movie, youtubeTrailerId: candidateIds[0] };
     }
   } catch {
     // Fallback to animated poster reel if network fails

@@ -27,12 +27,10 @@ import {
 const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
   const [src, setSrc] = useState<string | null>(actor.photoUrl || null);
   const [failed, setFailed] = useState(false);
-  const [retried, setRetried] = useState(false);
 
   useEffect(() => {
     setSrc(actor.photoUrl || null);
     setFailed(false);
-    setRetried(false);
     if (!actor.photoUrl) {
       let cancelled = false;
       resolveCastPhoto(actor.name).then((url) => {
@@ -46,24 +44,6 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
       };
     }
   }, [actor.name, actor.photoUrl]);
-
-  const handleImgError = () => {
-    if (!retried) {
-      setRetried(true);
-      resolveCastPhoto(actor.name)
-        .then((url) => {
-          if (url && url !== src) {
-            setSrc(url);
-            setFailed(false);
-          } else {
-            setFailed(true);
-          }
-        })
-        .catch(() => setFailed(true));
-    } else {
-      setFailed(true);
-    }
-  };
 
   return (
     <div
@@ -79,7 +59,7 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
           alt={actor.name}
           loading="lazy"
           decoding="async"
-          onError={handleImgError}
+          onError={() => setFailed(true)}
           className="w-full h-full object-cover object-top"
         />
       ) : (
@@ -203,14 +183,12 @@ export const MoviePage: React.FC<MoviePageProps> = ({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [activeYoutubeId, setActiveYoutubeId] = useState<string | undefined>(movie.youtubeTrailerId);
-  const [activeVideoUrl, setActiveVideoUrl] = useState<string | undefined>(movie.trailerVideoUrl);
   const failedYtIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     failedYtIdsRef.current.clear();
     setActiveYoutubeId(movie.youtubeTrailerId);
-    setActiveVideoUrl(movie.trailerVideoUrl);
-  }, [movie.id, movie.youtubeTrailerId, movie.trailerVideoUrl]);
+  }, [movie.id, movie.youtubeTrailerId]);
 
   useEffect(() => {
     if (!activeYoutubeId) return;
@@ -225,7 +203,6 @@ export const MoviePage: React.FC<MoviePageProps> = ({
             .then((enriched) => {
               if (!cancelled) {
                 setActiveYoutubeId(enriched.youtubeTrailerId);
-                if (enriched.trailerVideoUrl) setActiveVideoUrl(enriched.trailerVideoUrl);
               }
             })
             .catch(() => {
@@ -389,10 +366,10 @@ export const MoviePage: React.FC<MoviePageProps> = ({
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
           />
-        ) : activeVideoUrl ? (
+        ) : movie.trailerVideoUrl && movie.id.startsWith('itunes-') ? (
           <video
             ref={videoRef}
-            src={activeVideoUrl}
+            src={movie.trailerVideoUrl}
             poster={movie.posterImage}
             autoPlay
             muted={isMuted}

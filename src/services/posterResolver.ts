@@ -159,19 +159,11 @@ async function fetchItunesPoster(title: string): Promise<string | null> {
     };
     const normTarget = normalizePosterTitle(title);
     const normBase = normalizePosterTitle(title.split(':')[0]);
-    const match =
-      (data.results || []).find((r) => {
-        if (!r.artworkUrl100 || !r.trackName) return false;
-        const tn = normalizePosterTitle(r.trackName);
-        return tn === normTarget || tn === normBase;
-      }) ||
-      (normTarget.length >= 4
-        ? (data.results || []).find((r) => {
-            if (!r.artworkUrl100 || !r.trackName) return false;
-            const tn = normalizePosterTitle(r.trackName);
-            return tn.includes(normTarget) || normTarget.includes(tn);
-          })
-        : undefined);
+    const match = (data.results || []).find((r) => {
+      if (!r.artworkUrl100 || !r.trackName) return false;
+      const tn = normalizePosterTitle(r.trackName);
+      return tn === normTarget || tn === normBase;
+    });
     return match?.artworkUrl100 ? match.artworkUrl100.replace(/\/\d+x\d+bb\./i, '/600x900bb.') : null;
   } catch {
     return null;
@@ -271,9 +263,8 @@ async function fetchImdbPersonPhoto(name: string): Promise<string | null> {
   try {
     const clean = name.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
     if (clean.length < 2) return null;
-    const shard = /[a-z0-9]/.test(clean[0]) ? clean[0] : 'x';
     const res = await fetch(
-      `https://v3.sg.media-imdb.com/suggestion/${shard}/${encodeURIComponent(clean)}.json`
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(clean)}.json`
     );
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -296,26 +287,13 @@ async function fetchWikipediaPersonPhoto(name: string): Promise<string | null> {
       name.trim()
     )}&redirects=1&prop=pageimages&pilicense=any&pithumbsize=220&format=json&origin=*`;
     const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as {
-        query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
-      };
-      const pages = Object.values(data.query?.pages || {});
-      const withThumb = pages.find((p) => p.thumbnail?.source);
-      if (withThumb?.thumbnail?.source) return withThumb.thumbnail.source;
-    }
-
-    // Fallback: search Wikipedia for "<name> actor"
-    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-      `${name.trim()} actor`
-    )}&gsrlimit=3&prop=pageimages&pilicense=any&pithumbsize=220&format=json&origin=*`;
-    const sRes = await fetch(searchUrl);
-    if (!sRes.ok) return null;
-    const sData = (await sRes.json()) as {
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
       query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
     };
-    const sPages = Object.values(sData.query?.pages || {});
-    return sPages.find((p) => p.thumbnail?.source)?.thumbnail?.source || null;
+    const pages = Object.values(data.query?.pages || {});
+    const withThumb = pages.find((p) => p.thumbnail?.source);
+    return withThumb?.thumbnail?.source || null;
   } catch {
     return null;
   }

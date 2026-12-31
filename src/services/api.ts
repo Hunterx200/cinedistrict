@@ -23,6 +23,82 @@ export interface ShowSeatState {
 
 const TOKEN_KEY = 'cinedistrict_auth_token';
 const HOLDER_KEY = 'cinedistrict_holder_id';
+const LOCAL_USERS_KEY = 'cinedistrict_local_users';
+const LOCAL_ACTIVE_USER_KEY = 'cinedistrict_local_active_user';
+const LOCAL_WATCHLIST_KEY = 'cinedistrict_local_watchlist';
+const LOCAL_INTERESTS_KEY = 'cinedistrict_local_interests';
+
+interface LocalUserRecord extends AuthUser {
+  password?: string;
+}
+
+const DEFAULT_LOCAL_USERS: LocalUserRecord[] = [
+  {
+    id: 'usr-demo-1',
+    name: 'Sanu',
+    email: 'demo@cinedistrict.in',
+    password: 'demo123',
+    role: 'user',
+    preferredCity: 'Kolkata',
+    preferredLanguage: 'All',
+  },
+  {
+    id: 'usr-admin-1',
+    name: 'CineDistrict Admin',
+    email: 'admin@cinedistrict.in',
+    password: 'admin123',
+    role: 'admin',
+    preferredCity: 'Kolkata',
+    preferredLanguage: 'All',
+  },
+];
+
+function getLocalUsers(): LocalUserRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_USERS_KEY);
+    if (!raw) return DEFAULT_LOCAL_USERS;
+    const parsed = JSON.parse(raw) as LocalUserRecord[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_LOCAL_USERS;
+  } catch {
+    return DEFAULT_LOCAL_USERS;
+  }
+}
+
+function saveLocalUsers(users: LocalUserRecord[]) {
+  try {
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
+  } catch {
+    // ignore
+  }
+}
+
+function setLocalActiveUser(user: AuthUser | null) {
+  try {
+    if (user) localStorage.setItem(LOCAL_ACTIVE_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(LOCAL_ACTIVE_USER_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function getLocalActiveUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACTIVE_USER_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isBackendUnavailable(err: unknown): boolean {
+  if (!(err instanceof Error)) return true;
+  return (
+    err.message.includes('(404)') ||
+    err.message.includes('(405)') ||
+    err.message.includes('Failed to fetch') ||
+    err.message.includes('NetworkError')
+  );
+}
 
 export function getAuthToken(): string | null {
   try {
@@ -35,7 +111,10 @@ export function getAuthToken(): string | null {
 export function setAuthToken(token: string | null) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    else {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(LOCAL_ACTIVE_USER_KEY);
+    }
   } catch {
     // ignore storage errors
   }
@@ -71,69 +150,197 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 // ==================== AUTH ====================
-export function loginApi(email: string, password: string) {
-  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
+export async function loginApi(email: string, password: string) {
+  try {
+    return await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const cleanEmail = email.trim().toLowerCase();
+    const match = getLocalUsers().find(
+      (u) => u.email.toLowerCase() === cleanEmail && u.password === password
+    );
+    if (!match) throw new Error('Invalid email or password.');
+    const { password: _pw, ...user } = match;
+    void _pw;
+    const token = `local-${user.id}-${Date.now()}`;
+    setLocalActiveUser(user);
+    return { token, user };
+  }
 }
 
-export function registerApi(name: string, email: string, password: string) {
-  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ name, email, password }),
-  });
+export async function registerApi(name: string, email: string, password: string) {
+  try {
+    return await apiRequest<{ token: string; user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const cleanEmail = email.trim().toLowerCase();
+    const users = getLocalUsers();
+    if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      throw new Error('An account with this email already exists.');
+    }
+    const newUser: LocalUserRecord = {
+      id: `usr-${Date.now()}`,
+      name: name.trim(),
+      email: cleanEmail,
+      password,
+      role: 'user',
+      preferredCity: 'Kolkata',
+      preferredLanguage: 'All',
+    };
+    saveLocalUsers([...users, newUser]);
+    const { password: _pw, ...user } = newUser;
+    void _pw;
+    const token = `local-${user.id}-${Date.now()}`;
+    setLocalActiveUser(user);
+    return { token, user };
+  }
 }
 
-export function fetchCurrentUserApi() {
-  return apiRequest<{ user: AuthUser }>('/api/auth/me');
+export async function fetchCurrentUserApi() {
+  try {
+    return await apiRequest<{ user: AuthUser }>('/api/auth/me');
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const localUser = getLocalActiveUser();
+    if (!localUser) throw err;
+    return { user: localUser };
+  }
 }
 
-export function updateProfileApi(payload: {
+export async function updateProfileApi(payload: {
   name: string;
   preferredCity?: string;
   preferredLanguage?: string;
 }) {
-  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/profile', {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
+  try {
+    return await apiRequest<{ token: string; user: AuthUser }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const active = getLocalActiveUser();
+    if (!active) throw err;
+    const updated: AuthUser = {
+      ...active,
+      name: payload.name,
+      preferredCity: payload.preferredCity ?? active.preferredCity,
+      preferredLanguage: payload.preferredLanguage ?? active.preferredLanguage,
+    };
+    const users = getLocalUsers().map((u) =>
+      u.id === active.id ? { ...u, ...updated } : u
+    );
+    saveLocalUsers(users);
+    setLocalActiveUser(updated);
+    return { token: getAuthToken() || `local-${updated.id}`, user: updated };
+  }
 }
 
-export function sendOtpApi(channel: 'email' | 'phone', identifier: string) {
-  return apiRequest<{
-    ok: boolean;
-    identifier: string;
-    delivery: 'email' | 'sms' | 'dev-preview';
-    devOtp?: string;
-  }>('/api/auth/otp/send', {
-    method: 'POST',
-    body: JSON.stringify({ channel, identifier }),
-  });
+export async function sendOtpApi(channel: 'email' | 'phone', identifier: string) {
+  try {
+    return await apiRequest<{
+      ok: boolean;
+      identifier: string;
+      delivery: 'email' | 'sms' | 'dev-preview';
+      devOtp?: string;
+    }>('/api/auth/otp/send', {
+      method: 'POST',
+      body: JSON.stringify({ channel, identifier }),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    return {
+      ok: true,
+      identifier: identifier.trim(),
+      delivery: 'dev-preview' as const,
+      devOtp: '123456',
+    };
+  }
 }
 
-export function verifyOtpApi(
+export async function verifyOtpApi(
   channel: 'email' | 'phone',
   identifier: string,
   code: string,
   name?: string
 ) {
-  return apiRequest<{ token: string; user: AuthUser }>('/api/auth/otp/verify', {
-    method: 'POST',
-    body: JSON.stringify({ channel, identifier, code, name }),
-  });
+  try {
+    return await apiRequest<{ token: string; user: AuthUser }>('/api/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ channel, identifier, code, name }),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    if (code.trim() !== '123456') {
+      throw new Error('Invalid OTP code. Use demo code 123456.');
+    }
+    const cleanId = identifier.trim();
+    const email =
+      channel === 'email'
+        ? cleanId.toLowerCase()
+        : `${cleanId.replace(/\D/g, '')}@phone.cinedistrict.local`;
+    const users = getLocalUsers();
+    let existing = users.find((u) => u.email.toLowerCase() === email);
+    if (!existing) {
+      existing = {
+        id: `usr-${Date.now()}`,
+        name: name?.trim() || (channel === 'email' ? cleanId.split('@')[0] : 'Movie Fan'),
+        email,
+        phone: channel === 'phone' ? cleanId : undefined,
+        role: 'user',
+        preferredCity: 'Kolkata',
+        preferredLanguage: 'All',
+      };
+      saveLocalUsers([...users, existing]);
+    }
+    const { password: _pw, ...user } = existing;
+    void _pw;
+    const token = `local-${user.id}-${Date.now()}`;
+    setLocalActiveUser(user);
+    return { token, user };
+  }
 }
 
 // ==================== WATCHLIST ====================
-export function fetchWatchlistApi() {
-  return apiRequest<{ movieIds: string[] }>('/api/watchlist');
+export async function fetchWatchlistApi() {
+  try {
+    return await apiRequest<{ movieIds: string[] }>('/api/watchlist');
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    try {
+      const raw = localStorage.getItem(LOCAL_WATCHLIST_KEY);
+      return { movieIds: raw ? (JSON.parse(raw) as string[]) : [] };
+    } catch {
+      return { movieIds: [] };
+    }
+  }
 }
 
-export function toggleWatchlistApi(movieId: string) {
-  return apiRequest<{ movieIds: string[] }>('/api/watchlist/toggle', {
-    method: 'POST',
-    body: JSON.stringify({ movieId }),
-  });
+export async function toggleWatchlistApi(movieId: string) {
+  try {
+    return await apiRequest<{ movieIds: string[] }>('/api/watchlist/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ movieId }),
+    });
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const curr = (await fetchWatchlistApi()).movieIds;
+    const next = curr.includes(movieId)
+      ? curr.filter((id) => id !== movieId)
+      : [...curr, movieId];
+    try {
+      localStorage.setItem(LOCAL_WATCHLIST_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return { movieIds: next };
+  }
 }
 
 // ==================== REVIEWS ====================
@@ -375,18 +582,48 @@ export function verifyTicketApi(bookingId: string, sig?: string) {
 }
 
 // ==================== MOVIE INTERESTS ====================
-export function fetchMovieInterestsApi() {
-  return apiRequest<{ counts: Record<string, number>; myInterests: string[] }>(
-    `/api/movies/interests?holderId=${encodeURIComponent(getHolderId())}`
-  );
+export async function fetchMovieInterestsApi() {
+  try {
+    return await apiRequest<{ counts: Record<string, number>; myInterests: string[] }>(
+      `/api/movies/interests?holderId=${encodeURIComponent(getHolderId())}`
+    );
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    try {
+      const raw = localStorage.getItem(LOCAL_INTERESTS_KEY);
+      const myInterests = raw ? (JSON.parse(raw) as string[]) : [];
+      const counts: Record<string, number> = {};
+      myInterests.forEach((id) => {
+        counts[id] = 1;
+      });
+      return { counts, myInterests };
+    } catch {
+      return { counts: {}, myInterests: [] };
+    }
+  }
 }
 
-export function toggleMovieInterestApi(movieId: string) {
-  return apiRequest<{ movieId: string; interested: boolean; count: number }>(
-    `/api/movies/${encodeURIComponent(movieId)}/interest`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ holderId: getHolderId() }),
+export async function toggleMovieInterestApi(movieId: string) {
+  try {
+    return await apiRequest<{ movieId: string; interested: boolean; count: number }>(
+      `/api/movies/${encodeURIComponent(movieId)}/interest`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ holderId: getHolderId() }),
+      }
+    );
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err;
+    const { myInterests } = await fetchMovieInterestsApi();
+    const interested = !myInterests.includes(movieId);
+    const next = interested
+      ? [...myInterests, movieId]
+      : myInterests.filter((id) => id !== movieId);
+    try {
+      localStorage.setItem(LOCAL_INTERESTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
     }
-  );
+    return { movieId, interested, count: interested ? 1 : 0 };
+  }
 }

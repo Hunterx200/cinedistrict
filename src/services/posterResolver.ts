@@ -215,6 +215,24 @@ export function resolveMoviePoster(
       posterCache.set(cacheKey, finalUrl);
       return finalUrl;
     }
+
+    // Sequel fallback: e.g. "Chor Nikal Ke Bhaga 2" -> try base title "Chor Nikal Ke Bhaga"
+    const baseTitle = title.replace(/\s+(2|3|4|II|III|IV|Part\s*\d+)$/i, '').trim();
+    if (baseTitle && baseTitle !== title.trim()) {
+      const baseWiki = await fetchWikipediaPoster(baseTitle);
+      if (baseWiki) {
+        posterCache.set(cacheKey, baseWiki);
+        return baseWiki;
+      }
+      const baseImdb = await fetchImdbPoster(baseTitle);
+      if (baseImdb) {
+        const finalUrl = requireCors
+          ? `/api/poster-proxy?url=${encodeURIComponent(baseImdb)}`
+          : baseImdb;
+        posterCache.set(cacheKey, finalUrl);
+        return finalUrl;
+      }
+    }
     return null;
   }).finally(() => {
     inflightCache.delete(cacheKey);

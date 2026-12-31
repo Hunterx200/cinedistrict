@@ -93,6 +93,7 @@ function getLocalActiveUser(): AuthUser | null {
 function isBackendUnavailable(err: unknown): boolean {
   if (!(err instanceof Error)) return true;
   return (
+    err.message.includes('BACKEND_UNAVAILABLE') ||
     err.message.includes('(404)') ||
     err.message.includes('(405)') ||
     err.message.includes('Failed to fetch') ||
@@ -142,6 +143,10 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(path, { ...options, headers });
+  const contentType = res.headers.get('content-type') || '';
+  if (res.status === 404 || res.status === 405 || res.status >= 500 || !contentType.includes('application/json')) {
+    throw new Error(`BACKEND_UNAVAILABLE (${res.status})`);
+  }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);

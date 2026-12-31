@@ -214,20 +214,20 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
   return (
     <header className="theme-navbar sticky top-0 z-40 border-b border-white/12 bg-[#0F131D]/82 backdrop-blur-xl transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand */}
         <button
           onClick={onResetHome}
-          className="flex items-center gap-2.5 group shrink-0 text-left cursor-pointer"
+          className="flex items-center gap-2 group shrink-0 text-left cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F84464] to-[#E5A93C] flex items-center justify-center shadow-lg shadow-[#F84464]/20 group-hover:scale-105 transition-transform">
-            <Clapperboard className="w-5 h-5 text-white" />
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#F84464] to-[#E5A93C] flex items-center justify-center shadow-lg shadow-[#F84464]/20 group-hover:scale-105 transition-transform">
+            <Clapperboard className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
           </div>
           <div className="leading-none">
-            <span className="theme-heading font-display font-extrabold text-lg tracking-tight text-white">
+            <span className="theme-heading font-display font-extrabold text-base sm:text-lg tracking-tight text-white">
               Cine<span className="text-[#F84464]">District</span>
             </span>
-            <span className="theme-subtext block text-[10px] uppercase tracking-[0.2em] text-zinc-400 font-medium">
+            <span className="theme-subtext hidden sm:block text-[10px] uppercase tracking-[0.2em] text-zinc-400 font-medium">
               Cinema &amp; IMAX
             </span>
           </div>
@@ -283,11 +283,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Mobile Search Icon Toggle */}
           <button
             onClick={() => setIsMobileSearchOpen((o) => !o)}
-            className="md:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label="Toggle search"
           >
             <Search className="w-4 h-4" />
@@ -295,7 +295,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenBookings}
-            className="md:hidden relative p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden relative p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label="My Tickets"
           >
             <Ticket className="w-4 h-4" />
@@ -308,7 +308,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenCinemas}
-            className={`md:hidden p-2 rounded-xl border cursor-pointer transition-colors ${
+            className={`md:hidden p-1.5 sm:p-2 rounded-xl border cursor-pointer transition-colors ${
               isCinemasView
                 ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
                 : 'theme-select bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-zinc-200'
@@ -321,7 +321,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenCityModal}
-            className="md:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label={`Select city (${selectedCity})`}
           >
             <MapPin className="w-4 h-4 text-amber-400" />
@@ -329,7 +329,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onToggleTheme}
-            className="theme-select md:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer transition-colors"
+            className="theme-select md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer transition-colors"
             aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
             title={isLightTheme ? 'Dark Mode' : 'Light Mode'}
           >
@@ -338,7 +338,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenOffers}
-            className="md:hidden p-2 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
+            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
             aria-label="Offers"
           >
             <BadgePercent className="w-4 h-4" />

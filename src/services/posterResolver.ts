@@ -83,9 +83,23 @@ async function fetchWikipediaPoster(title: string, hint?: PosterHint): Promise<s
     });
 
     if (candidates.length === 0) return null;
-    if (candidates.length === 1) return candidates[0].thumbnail?.source || null;
 
-    candidates.sort((a, b) => {
+    // Year mismatch guard: don't show a 2002/2008 poster for a 2025/2026 release
+    const hintYearNum = Number(yearMatch);
+    const yearFiltered =
+      hintYearNum >= 2024
+        ? candidates.filter((p) => {
+            const txt = `${p.title || ''} ${(p.extract || '').slice(0, 260)}`;
+            const pageYears = Array.from(txt.matchAll(/\b(19\d{2}|20\d{2})\b/g)).map((m) => Number(m[1]));
+            if (pageYears.length === 0) return true;
+            return pageYears.some((y) => y >= 2020);
+          })
+        : candidates;
+    if (yearFiltered.length === 0) return null;
+
+    if (yearFiltered.length === 1) return yearFiltered[0].thumbnail?.source || null;
+
+    yearFiltered.sort((a, b) => {
       const score = (p: typeof a) => {
         const text = `${p.title || ''} ${(p.extract || '').slice(0, 300)}`.toLowerCase();
         let s = 0;
@@ -97,7 +111,7 @@ async function fetchWikipediaPoster(title: string, hint?: PosterHint): Promise<s
       return score(b) - score(a);
     });
 
-    return candidates[0].thumbnail?.source || null;
+    return yearFiltered[0].thumbnail?.source || null;
   } catch {
     return null;
   }
@@ -133,7 +147,7 @@ async function fetchWikipediaPageThumb(wikiTitle: string): Promise<string | null
   }
 }
 
-async function fetchImdbPoster(title: string): Promise<string | null> {
+async function fetchImdbPoster(title: string, hint?: PosterHint): Promise<string | null> {
   try {
     const clean = title.trim().toLowerCase().replace(/[^a-z0-9 ]/g, '');
     if (clean.length < 2) return null;
@@ -147,12 +161,14 @@ async function fetchImdbPoster(title: string): Promise<string | null> {
     };
     const normTarget = normalizePosterTitle(title);
     const normBase = normalizePosterTitle(title.split(':')[0]);
+    const hintYearNum = Number(hint?.year?.match(/\b(19|20)\d{2}\b/)?.[0] || 0);
     const validMovies = (data.d || []).filter(
       (item) =>
         Boolean(item.id?.startsWith('tt') && item.i?.imageUrl) &&
         (item.qid === 'movie' ||
           item.qid === 'tvMovie' ||
-          /feature|movie/i.test(item.q || ''))
+          /feature|movie/i.test(item.q || '')) &&
+        (hintYearNum < 2024 || !item.y || item.y >= 2020)
     );
     let candidates = validMovies.filter((item) => {
       const itemNorm = normalizePosterTitle(item.l || '');
@@ -232,7 +248,7 @@ export function resolveMoviePoster(
       posterCache.set(cacheKey, wikiUrl);
       return wikiUrl;
     }
-    const imdbUrl = await fetchImdbPoster(title);
+    const imdbUrl = await fetchImdbPoster(title, hint);
     if (imdbUrl) {
       const finalUrl = requireCors
         ? `/api/poster-proxy?url=${encodeURIComponent(imdbUrl)}`
@@ -281,7 +297,7 @@ export function resolveMoviePoster(
  * Fallback resolver used when a primary image URL fails to load in <img> (e.g. Wikimedia 429).
  * Skips Wikipedia and tries IMDb + iTunes directly.
  */
-export function resolveMoviePosterFallback(title: string): Promise<string | null> {
+export function resolveMoviePosterFallback(title: string, hint?: PosterHint): Promise<string | null> {
   const cacheKey = `fb:${title.toLowerCase().trim()}`;
   const cached = posterCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
@@ -290,7 +306,7 @@ export function resolveMoviePosterFallback(title: string): Promise<string | null
   if (existing) return existing;
 
   const task = withPosterSlot(async () => {
-    const imdbUrl = await fetchImdbPoster(title);
+    const imdbUrl = await fetchImdbPoster(title, hint);
     if (imdbUrl) {
       posterCache.set(cacheKey, imdbUrl);
       return imdbUrl;

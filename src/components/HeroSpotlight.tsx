@@ -157,13 +157,13 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
 
     const isMobile = container.clientWidth < 640;
     const camera = new THREE.PerspectiveCamera(
-      isMobile ? 64 : 48,
+      isMobile ? 54 : 48,
       container.clientWidth / container.clientHeight,
       0.1,
       120
     );
-    // Inside concave panoramic arc looking out toward the screens (pulled back on portrait mobile)
-    camera.position.set(0, 0.85, isMobile ? 3.2 : 2.2);
+    // Inside concave panoramic arc looking out toward the screens (balanced for mobile & desktop)
+    camera.position.set(0, isMobile ? 0.72 : 0.85, isMobile ? 2.55 : 2.2);
     camera.lookAt(0, 0.32, -6.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
@@ -421,8 +421,8 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
     const handleResize = () => {
       if (!container) return;
       const mobileNow = container.clientWidth < 640;
-      camera.fov = mobileNow ? 64 : 48;
-      camera.position.z = mobileNow ? 3.2 : 2.2;
+      camera.fov = mobileNow ? 54 : 48;
+      camera.position.set(0, mobileNow ? 0.72 : 0.85, mobileNow ? 2.55 : 2.2);
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
@@ -561,7 +561,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       </div>
 
       {/* 3D Panoramic Ring Canvas */}
-      <div ref={mountRef} className="w-full h-[calc(100svh-6rem)] min-h-[480px] sm:h-[560px]" />
+      <div ref={mountRef} className="w-full h-[430px] sm:h-[560px]" />
 
       {/* Bottom Floating Centered Pill Card (matching mobile & desktop reference UI) */}
       <div className="pointer-events-none absolute bottom-4 sm:bottom-5 inset-x-3 sm:inset-x-4 z-20 flex items-center justify-center gap-2 sm:gap-3">

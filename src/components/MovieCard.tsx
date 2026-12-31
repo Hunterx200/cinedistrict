@@ -64,7 +64,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       </div>
 
       {/* Card Body */}
-      <div className="p-3.5 flex flex-col flex-1 justify-between gap-2.5">
+      <div className="p-2.5 sm:p-3.5 flex flex-col flex-1 justify-between gap-2 sm:gap-2.5">
         <div className="flex items-center justify-between text-xs pb-1.5 border-b border-white/[0.06]">
           <span className="theme-heading inline-flex items-center gap-1 font-bold text-white">
             <Star className="w-3.5 h-3.5 fill-[#F84464] text-[#F84464]" />

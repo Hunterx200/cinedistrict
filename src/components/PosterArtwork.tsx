@@ -14,7 +14,7 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
   className = '',
   compact = false,
 }) => {
-  const { posterTheme, posterImage, title, language, genres, certification } = movie;
+  const { posterTheme, posterImage, title, language, genres, certification, releaseDate, director } = movie;
   const [activeSrc, setActiveSrc] = useState<string>(posterImage);
   const [imgFailed, setImgFailed] = useState(false);
   const [triedFallback, setTriedFallback] = useState(false);
@@ -27,7 +27,7 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
     if (!posterImage) {
       let cancelled = false;
       setTriedFallback(true);
-      resolveMoviePoster(title).then((resolved) => {
+      resolveMoviePoster(title, false, undefined, { year: releaseDate, language, director }).then((resolved) => {
         if (!cancelled && resolved) {
           setActiveSrc(resolved);
           setImgFailed(false);
@@ -37,7 +37,7 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
         cancelled = true;
       };
     }
-  }, [posterImage, title]);
+  }, [posterImage, title, releaseDate, language, director]);
 
   const handleImageError = () => {
     if (!triedFallback) {
@@ -47,7 +47,7 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
           setActiveSrc(resolved);
           setImgFailed(false);
         } else {
-          resolveMoviePoster(title).then((wikiOrAny) => {
+          resolveMoviePoster(title, false, undefined, { year: releaseDate, language, director }).then((wikiOrAny) => {
             if (wikiOrAny && wikiOrAny !== activeSrc) {
               setActiveSrc(wikiOrAny);
               setImgFailed(false);

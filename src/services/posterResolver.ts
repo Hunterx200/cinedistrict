@@ -29,9 +29,17 @@ function normalizePosterTitle(value: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-async function fetchWikipediaPoster(title: string): Promise<string | null> {
+export interface PosterHint {
+  year?: string;
+  language?: string;
+  director?: string;
+}
+
+async function fetchWikipediaPoster(title: string, hint?: PosterHint): Promise<string | null> {
   try {
-    const q = encodeURIComponent(`${title.trim()} film`);
+    const yearMatch = hint?.year?.match(/\b(19|20)\d{2}\b/)?.[0] || '';
+    const langHint = hint?.language && hint.language !== 'English' ? hint.language : '';
+    const q = encodeURIComponent(`${title.trim()} ${yearMatch} ${langHint} film`.replace(/\s+/g, ' ').trim());
     const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=6&prop=pageimages|extracts&pilicense=any&exintro=1&explaintext=1&pithumbsize=500&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -47,7 +55,7 @@ async function fetchWikipediaPoster(title: string): Promise<string | null> {
     const normTarget = normalizePosterTitle(title);
     const normBase = normalizePosterTitle(title.split(':')[0]);
 
-    const filmPage = pages.find((p) => {
+    const candidates = pages.filter((p) => {
       if (!p.thumbnail?.source) return false;
       const pageTitle = (p.title || '').toLowerCase();
       const cleanPageTitle = normalizePosterTitle(pageTitle);
@@ -74,7 +82,22 @@ async function fetchWikipediaPoster(title: string): Promise<string | null> {
       return /\b(film|movie|motion picture)\b/i.test(firstLine) || /\(film\)/i.test(pageTitle);
     });
 
-    return filmPage?.thumbnail?.source || null;
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0].thumbnail?.source || null;
+
+    candidates.sort((a, b) => {
+      const score = (p: typeof a) => {
+        const text = `${p.title || ''} ${(p.extract || '').slice(0, 300)}`.toLowerCase();
+        let s = 0;
+        if (yearMatch && text.includes(yearMatch)) s += 10;
+        if (hint?.language && text.includes(hint.language.toLowerCase())) s += 8;
+        if (hint?.director && text.includes(hint.director.toLowerCase().split(' ')[0])) s += 5;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    return candidates[0].thumbnail?.source || null;
   } catch {
     return null;
   }
@@ -185,9 +208,11 @@ async function fetchItunesPoster(title: string): Promise<string | null> {
 export function resolveMoviePoster(
   title: string,
   requireCors = false,
-  wikiTitle?: string
+  wikiTitle?: string,
+  hint?: PosterHint
 ): Promise<string | null> {
-  const cacheKey = `${requireCors ? 'cors:' : ''}${title.toLowerCase().trim()}`;
+  const hintKey = hint ? `:${hint.year || ''}:${hint.language || ''}` : '';
+  const cacheKey = `${requireCors ? 'cors:' : ''}${title.toLowerCase().trim()}${hintKey}`;
   const cached = posterCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
 
@@ -202,7 +227,7 @@ export function resolveMoviePoster(
         return exactWikiThumb;
       }
     }
-    const wikiUrl = await fetchWikipediaPoster(title);
+    const wikiUrl = await fetchWikipediaPoster(title, hint);
     if (wikiUrl) {
       posterCache.set(cacheKey, wikiUrl);
       return wikiUrl;

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Movie } from '../types/cinema';
 import { Heart, Star } from 'lucide-react';
 import { MovieLogo } from './MovieLogo';
-import { resolveMoviePoster } from '../services/posterResolver';
+import { resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
 
 const CarouselPoster: React.FC<{ movie: Movie }> = ({ movie }) => {
   const [src, setSrc] = useState(movie.posterImage);
@@ -16,7 +16,11 @@ const CarouselPoster: React.FC<{ movie: Movie }> = ({ movie }) => {
     if (!movie.posterImage) {
       let cancelled = false;
       setTriedFallback(true);
-      resolveMoviePoster(movie.title).then((resolved) => {
+      resolveMoviePoster(movie.title, false, undefined, {
+        year: movie.releaseDate,
+        language: movie.language,
+        director: movie.director,
+      }).then((resolved) => {
         if (!cancelled && resolved) {
           setSrc(resolved);
           setFailed(false);
@@ -26,17 +30,28 @@ const CarouselPoster: React.FC<{ movie: Movie }> = ({ movie }) => {
         cancelled = true;
       };
     }
-  }, [movie.posterImage, movie.title]);
+  }, [movie.posterImage, movie.title, movie.releaseDate, movie.language, movie.director]);
 
   const handleError = () => {
     if (!triedFallback) {
       setTriedFallback(true);
-      resolveMoviePoster(movie.title).then((resolved) => {
+      resolveMoviePosterFallback(movie.title).then((resolved) => {
         if (resolved && resolved !== src) {
           setSrc(resolved);
           setFailed(false);
         } else {
-          setFailed(true);
+          resolveMoviePoster(movie.title, false, undefined, {
+            year: movie.releaseDate,
+            language: movie.language,
+            director: movie.director,
+          }).then((wikiOrAny) => {
+            if (wikiOrAny && wikiOrAny !== src) {
+              setSrc(wikiOrAny);
+              setFailed(false);
+            } else {
+              setFailed(true);
+            }
+          });
         }
       });
     } else {

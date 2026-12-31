@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Movie } from '../types/cinema';
 import { MovieLogo } from './MovieLogo';
-import { resolveMoviePoster } from '../services/posterResolver';
+import { resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
 
 interface PosterArtworkProps {
   movie: Movie;
@@ -42,12 +42,19 @@ export const PosterArtwork: React.FC<PosterArtworkProps> = ({
   const handleImageError = () => {
     if (!triedFallback) {
       setTriedFallback(true);
-      resolveMoviePoster(title).then((resolved) => {
+      resolveMoviePosterFallback(title).then((resolved) => {
         if (resolved && resolved !== activeSrc) {
           setActiveSrc(resolved);
           setImgFailed(false);
         } else {
-          setImgFailed(true);
+          resolveMoviePoster(title).then((wikiOrAny) => {
+            if (wikiOrAny && wikiOrAny !== activeSrc) {
+              setActiveSrc(wikiOrAny);
+              setImgFailed(false);
+            } else {
+              setImgFailed(true);
+            }
+          });
         }
       });
     } else {

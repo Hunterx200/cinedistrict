@@ -224,8 +224,10 @@ export function resolveMoviePoster(
       return finalUrl;
     }
 
-    // Sequel fallback: e.g. "Chor Nikal Ke Bhaga 2" -> try base title "Chor Nikal Ke Bhaga"
-    const baseTitle = title.replace(/\s+(2|3|4|II|III|IV|Part\s*\d+)$/i, '').trim();
+    // Sequel fallback: e.g. "Chor Nikal Ke Bhaga 2" or "Dune: Part Three" -> base title
+    const baseTitle = title
+      .replace(/[:\s]+(Part\s*(One|Two|Three|Four|\d+)|2|3|4|II|III|IV)$/i, '')
+      .trim();
     if (baseTitle && baseTitle !== title.trim()) {
       const baseWiki = await fetchWikipediaPoster(baseTitle);
       if (baseWiki) {
@@ -368,4 +370,19 @@ export function resolveCastPhoto(name: string): Promise<string | null> {
 
   castInflightCache.set(key, task);
   return task;
+}
+
+/**
+ * Alternate cast photo resolver when the primary URL fails to load in <img>.
+ */
+export async function resolveCastPhotoFallback(name: string): Promise<string | null> {
+  const key = `fb:${name.toLowerCase().trim()}`;
+  const cached = castPhotoCache.get(key);
+  if (cached) return cached;
+  const wikiUrl = await fetchWikipediaPersonPhoto(name);
+  if (wikiUrl) {
+    castPhotoCache.set(key, wikiUrl);
+    return wikiUrl;
+  }
+  return null;
 }

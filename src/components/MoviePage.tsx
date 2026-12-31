@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CastMember, Movie, MovieReview } from '../types/cinema';
 import { PosterArtwork } from './PosterArtwork';
-import { resolveCastPhoto, resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
+import { resolveCastPhoto, resolveCastPhotoFallback, resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
 import { ActorProfile, fetchActorFilmography } from '../services/actorService';
 import { enrichOpenMovieTrailer } from '../services/openMovies';
 import { AuthUser, deleteReviewApi, fetchReviewsApi, postReviewApi } from '../services/api';
@@ -50,7 +50,7 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
   const handleImgError = () => {
     if (!retried) {
       setRetried(true);
-      resolveCastPhoto(actor.name)
+      resolveCastPhotoFallback(actor.name)
         .then((url) => {
           if (url && url !== src) {
             setSrc(url);

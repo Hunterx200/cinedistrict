@@ -27,10 +27,12 @@ import {
 const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
   const [src, setSrc] = useState<string | null>(actor.photoUrl || null);
   const [failed, setFailed] = useState(false);
+  const [retried, setRetried] = useState(false);
 
   useEffect(() => {
     setSrc(actor.photoUrl || null);
     setFailed(false);
+    setRetried(false);
     if (!actor.photoUrl) {
       let cancelled = false;
       resolveCastPhoto(actor.name).then((url) => {
@@ -44,6 +46,24 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
       };
     }
   }, [actor.name, actor.photoUrl]);
+
+  const handleImgError = () => {
+    if (!retried) {
+      setRetried(true);
+      resolveCastPhoto(actor.name)
+        .then((url) => {
+          if (url && url !== src) {
+            setSrc(url);
+            setFailed(false);
+          } else {
+            setFailed(true);
+          }
+        })
+        .catch(() => setFailed(true));
+    } else {
+      setFailed(true);
+    }
+  };
 
   return (
     <div
@@ -59,7 +79,7 @@ const CastAvatar: React.FC<{ actor: CastMember }> = ({ actor }) => {
           alt={actor.name}
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={handleImgError}
           className="w-full h-full object-cover object-top"
         />
       ) : (

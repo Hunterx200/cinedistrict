@@ -183,12 +183,14 @@ export const MoviePage: React.FC<MoviePageProps> = ({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [activeYoutubeId, setActiveYoutubeId] = useState<string | undefined>(movie.youtubeTrailerId);
+  const [activeVideoUrl, setActiveVideoUrl] = useState<string | undefined>(movie.trailerVideoUrl);
   const failedYtIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     failedYtIdsRef.current.clear();
     setActiveYoutubeId(movie.youtubeTrailerId);
-  }, [movie.id, movie.youtubeTrailerId]);
+    setActiveVideoUrl(movie.trailerVideoUrl);
+  }, [movie.id, movie.youtubeTrailerId, movie.trailerVideoUrl]);
 
   useEffect(() => {
     if (!activeYoutubeId) return;
@@ -203,6 +205,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
             .then((enriched) => {
               if (!cancelled) {
                 setActiveYoutubeId(enriched.youtubeTrailerId);
+                if (enriched.trailerVideoUrl) setActiveVideoUrl(enriched.trailerVideoUrl);
               }
             })
             .catch(() => {
@@ -366,10 +369,10 @@ export const MoviePage: React.FC<MoviePageProps> = ({
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
           />
-        ) : movie.trailerVideoUrl && movie.id.startsWith('itunes-') ? (
+        ) : activeVideoUrl ? (
           <video
             ref={videoRef}
-            src={movie.trailerVideoUrl}
+            src={activeVideoUrl}
             poster={movie.posterImage}
             autoPlay
             muted={isMuted}

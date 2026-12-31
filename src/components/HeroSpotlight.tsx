@@ -566,7 +566,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       {/* Bottom Floating Centered Pill Card (matching mobile & desktop reference UI) */}
       <div className="pointer-events-none absolute bottom-4 sm:bottom-5 inset-x-3 sm:inset-x-4 z-20 flex items-center justify-center gap-2 sm:gap-3">
         <button
-          onClick={() => rotateControlsRef.current?.step(1)}
+          onClick={() => rotateControlsRef.current?.step(-1)}
           aria-label="Previous featured movie"
           className="pointer-events-auto p-2.5 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/85 border border-white/20 text-zinc-200 hover:text-white transition-all cursor-pointer shrink-0 shadow-lg"
         >
@@ -633,7 +633,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         </div>
 
         <button
-          onClick={() => rotateControlsRef.current?.step(-1)}
+          onClick={() => rotateControlsRef.current?.step(1)}
           aria-label="Next featured movie"
           className="pointer-events-auto p-2.5 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/85 border border-white/20 text-zinc-200 hover:text-white transition-all cursor-pointer shrink-0 shadow-lg"
         >

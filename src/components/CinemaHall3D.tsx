@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { Movie, Showtime } from '../types/cinema';
 import { SEAT_TIERS } from '../data/theatres';
+import { enrichOpenMovieTrailer } from '../services/openMovies';
 import { Eye, Compass, Video, ArrowUpFromLine, Crown, Sun, Volume2, VolumeX, Play } from 'lucide-react';
 
 export type CameraPreset = 'overview' | 'seat' | 'stage' | 'balcony' | 'birdseye';
@@ -357,16 +358,74 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
     screenDiv.style.border = `3px solid ${movie.posterTheme.accent}`;
     screenDiv.style.transition = 'opacity 150ms linear';
 
+    let ytMessageHandler: ((ev: MessageEvent) => void) | null = null;
+    let isDisposed = false;
+
     if (hasYtTrailer && movie.youtubeTrailerId) {
+      let currentYtId = movie.youtubeTrailerId;
+      const failedYtIds = new Set<string>();
+      const buildYtUrl = (id: string) =>
+        `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${id}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`;
+
       const iframe = document.createElement('iframe');
       iframe.style.width = '100%';
       iframe.style.height = '100%';
       iframe.style.border = 'none';
       iframe.style.pointerEvents = 'none';
       iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
-      iframe.src = `https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`;
+      iframe.onload = () => {
+        iframe.contentWindow?.postMessage(JSON.stringify({ event: 'listening' }), '*');
+      };
+      iframe.src = buildYtUrl(currentYtId);
       screenDiv.appendChild(iframe);
       ytIframeRef.current = iframe;
+
+      ytMessageHandler = (ev: MessageEvent) => {
+        if (isDisposed || typeof ev.origin !== 'string' || !ev.origin.includes('youtube.com')) return;
+        try {
+          const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          if (data?.event === 'onError' && currentYtId) {
+            failedYtIds.add(currentYtId);
+            enrichOpenMovieTrailer(movie, failedYtIds)
+              .then((enriched) => {
+                if (isDisposed) return;
+                if (enriched.youtubeTrailerId && enriched.youtubeTrailerId !== currentYtId) {
+                  currentYtId = enriched.youtubeTrailerId;
+                  iframe.src = buildYtUrl(currentYtId);
+                } else {
+                  ytIframeRef.current = null;
+                  screenDiv.innerHTML = '';
+                  if (movie.posterImage) {
+                    const img = document.createElement('img');
+                    img.src = movie.posterImage;
+                    img.alt = movie.title;
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.style.objectFit = 'cover';
+                    screenDiv.appendChild(img);
+                  }
+                }
+              })
+              .catch(() => {
+                if (isDisposed) return;
+                ytIframeRef.current = null;
+                screenDiv.innerHTML = '';
+                if (movie.posterImage) {
+                  const img = document.createElement('img');
+                  img.src = movie.posterImage;
+                  img.alt = movie.title;
+                  img.style.width = '100%';
+                  img.style.height = '100%';
+                  img.style.objectFit = 'cover';
+                  screenDiv.appendChild(img);
+                }
+              });
+          }
+        } catch {
+          // ignore non-JSON messages
+        }
+      };
+      window.addEventListener('message', ytMessageHandler);
     } else if (hasItunesVideo && movie.trailerVideoUrl) {
       const videoEl = document.createElement('video');
       videoEl.style.width = '100%';
@@ -761,6 +820,10 @@ export const CinemaHall3D: React.FC<CinemaHall3DProps> = ({
         htmlVideoRef.current.removeAttribute('src');
         htmlVideoRef.current = null;
       }
+      if (ytMessageHandler) {
+        window.removeEventListener('message', ytMessageHandler);
+      }
+      isDisposed = true;
       screenTex.dispose();
       renderer.dispose();
       if (cssRenderer.domElement.parentNode === container) {

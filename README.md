@@ -1,69 +1,127 @@
+<div align="center">
+
 # CineDistrict
 
-A full-stack movie ticket booking app built with React, TypeScript, Three.js, and Express. You can browse movies across 7 languages, check showtimes, pick seats inside an interactive 3D cinema hall (or switch to a classic 2D seat map), order snacks, pay with a built-in digital wallet, and download a QR M-ticket.
+**Full-Stack Movie Ticket Booking & Interactive 3D Cinema Hall**
 
-Live seat locking runs over WebSockets (`ws`), so if two browser tabs open the same showtime, seats selected in one tab show up as held/booked in the other in real time.
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Three.js](https://img.shields.io/badge/Three.js-3D_Hall-000000?style=flat-square&logo=three.js&logoColor=white)](https://threejs.org)
+[![Express](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com)
+[![WebSockets](https://img.shields.io/badge/WebSockets-Live_Seats-10B981?style=flat-square)](https://github.com/websockets/ws)
+
+Browse movies across 7 languages, explore an interactive 3D cinema hall, lock seats in real time over WebSockets, pay with a built-in digital wallet, and download scannable QR M-tickets.
+
+</div>
+
+---
 
 ## Screenshots
 
 | Hero Spotlight | 3D Movie Carousel |
 | :---: | :---: |
 | ![Hero Spotlight](docs/screenshots/hero-spotlight.jpg) | ![3D Movie Carousel](docs/screenshots/3d-carousel.jpg) |
+| *Drag-to-spin 3D panoramic movie showcase* | *Curved 3D carousel with promo pass banner* |
 
-| Interactive 3D Cinema Hall | Checkout & Wallet (Light Mode) |
+| Interactive 3D Cinema Hall | Checkout & Digital Wallet (Light Mode) |
 | :---: | :---: |
 | ![3D Cinema Hall](docs/screenshots/3d-cinema-hall.jpg) | ![Checkout Light Mode](docs/screenshots/checkout-light.jpg) |
+| *Orbit seats, switch camera angles & watch live screen trailer* | *UPI, Card, NetBanking, District Wallet & Split Pay* |
 
-## What's inside
+---
 
-- **3D & 2D seat selection:** Orbit around a Three.js auditorium with camera presets (`Overview`, `From stage`, `Balcony`, `Bird's eye`, `My seat`, `Tour`), toggle house lights, watch the trailer playing on the 3D screen, or switch to the 2D grid with a "Best Seats" picker.
-- **Showtimes & cinemas:** 6-day schedule with morning/afternoon/evening/night filters, price tier filters, format filters (`IMAX 2D`, `4DX`, `Dolby Atmos`, `2D`), and a 30-minute cutoff before showtime. Includes a dedicated Cinemas view by city.
-- **Movie details & actor filmography:** Trailer hero, synopsis, audience reviews, watchlist, and clickable cast cards that pull the actor/actress's filmography and movie posters.
-- **Checkout, snacks & digital wallet:** 5-minute seat-hold timer, pre-order snacks, promo codes (`DISTRICT20`, `FIRSTSHOW`, `BMS100`), UPI / Card / NetBanking / District Wallet / Split Pay, and instant QR M-tickets with PNG export.
-- **Wallet passbook & refunds:** Top up your wallet balance in Profile & Settings, view transaction history, and get automatic refunds back to the wallet when cancelling eligible tickets.
-- **Light & dark mode:** Toggle between dark mode and a high-contrast light mode (the 3D hall and trailer hero stay dark for viewing).
+## How to Use the App (Step-by-Step)
 
-## Running locally
+1. **Discover Movies:**
+   - Scroll the **3D Hero Spotlight** or **Now Showing** carousel, or use the top search bar (supports typing and voice search).
+   - Filter by **Language** (`English`, `Hindi`, `Bengali`, `Tamil`, `Telugu`, `Kannada`, `Malayalam`), **Genre**, or **Format** (`IMAX 2D`, `4DX`, `Dolby Atmos`, `2D`).
+   - Switch between **Dark Mode** and **Light Mode** anytime from the Moon/Sun button in the navbar.
 
-You need Node.js installed. No external API keys are required to run the app—it ships with a built-in catalog, demo OTP flow, and demo checkout.
+2. **Watch Trailers & Explore Cast Filmography:**
+   - Click any movie to open its detail page with a full-screen trailer hero, synopsis, and audience reviews.
+   - Click any actor or actress under **Starring** to view their bio, **All Movies** filmography list, and **Hit Movies** poster grid.
+
+3. **Pick a Showtime or Cinema:**
+   - Click **Book Tickets** (or **Cinemas** in the navbar) to browse theatres in your city across a 6-day schedule.
+   - Filter shows by time of day (`Morning`, `Afternoon`, `Evening`, `Night`) or price tier. Shows starting within 30 minutes are automatically closed.
+
+4. **Select Seats in 3D or 2D:**
+   - **3D Hall:** Drag to orbit the auditorium, switch camera views (`Overview`, `From stage`, `Balcony`, `Bird's eye`, `My seat`, `Tour`), toggle `House lights`, or click **Best seats** to auto-pick adjacent seats.
+   - **2D Seat Map:** Switch to `2D Map` for a classic grid view (`Available`, `Selected`, `Sold`, plus wheelchair-accessible seats). Remove individual seats with `×` or `Clear all`.
+   - **Live Sync:** Seat selections are broadcast over WebSockets so two open tabs cannot double-book the same seat.
+
+5. **Add Snacks & Checkout:**
+   - Pre-order popcorn, combos, or beverages during the 5-minute seat hold.
+   - Apply a promo code (`DISTRICT20`, `FIRSTSHOW`, `BMS100`) in one click.
+   - Pay using **UPI / GPay**, **Credit / Debit Card**, **NetBanking**, **District Wallet**, or **Split Pay** (Wallet + UPI/Card/NetBanking).
+
+6. **QR M-Tickets, Wallet Passbook & Refunds:**
+   - Download your **QR M-Ticket** as a PNG, verify its server signature using **Verify QR** in **My Tickets**, or cancel an eligible booking for an **automatic refund** back to your **District Digital Wallet**.
+   - Click your profile name in the navbar to open **Profile & Settings** — top up your wallet (`UPI`, `Card`, `NetBanking`), inspect your **Passbook & Transactions**, and save your default city, language, and UPI ID.
+
+---
+
+## Run Locally (Beginner Friendly)
+
+You only need **Node.js** (v18+ recommended). No API keys are required—the app works out of the box with its built-in catalog, demo OTP flow, and demo checkout.
 
 ```bash
+# 1. Clone the repository
 git clone https://github.com/Hunterx200/cinedistrict.git
 cd cinedistrict
+
+# 2. Install dependencies
 npm install
+
+# 3. Start both backend & frontend
 npm run dev
 ```
 
-`npm run dev` starts both the Express + WebSocket backend (`tsx watch server/index.ts`) and the Vite frontend (`vite`) together.
+Once running, open the local Vite URL printed in your terminal (usually `http://localhost:5173`).
 
-## Optional environment variables
+### Demo Accounts (in the Password tab of Sign In)
+- **Demo User (`Sanu`):** `demo@cinedistrict.in` / `demo123`
+- **Admin Panel:** `admin@cinedistrict.in` / `admin123`
 
-If you want live TMDB catalog data, real email/SMS OTPs, or Postgres persistence, copy `.env.example` to `.env` and fill in what you need:
+---
+
+## Optional Environment Variables
+
+If you want live TMDB catalog data, real Gmail/SMS OTPs, or PostgreSQL persistence, copy `.env.example` to `.env`:
 
 ```bash
 cp .env.example .env
 ```
 
-- `VITE_TMDB_TOKEN` — TMDB Read Access Token for live movie catalog and cast credits
-- `SMTP_USER`, `SMTP_PASS` — Gmail address and 16-char App Password for email OTPs
-- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` — Twilio credentials for SMS OTPs
-- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` — Razorpay keys (optional)
-- `JWT_SECRET`, `QR_SECRET` — Secrets for auth tokens and QR ticket signing in production
-- `CLIENT_URL` — Frontend origin for CORS in production
-- `DATABASE_URL` — PostgreSQL connection string (Neon / Supabase / Render)
+| Variable | What it enables |
+| --- | --- |
+| `VITE_TMDB_TOKEN` | Live TMDB movie catalog & cast filmography |
+| `SMTP_USER`, `SMTP_PASS` | Real Gmail OTP & booking confirmation emails |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Real SMS OTP delivery via Twilio |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional Razorpay test/live keys |
+| `JWT_SECRET`, `QR_SECRET` | Production secrets for auth JWTs & QR signatures |
+| `CLIENT_URL` | Allowed frontend origin for CORS in production |
+| `DATABASE_URL` | PostgreSQL connection string (Neon / Supabase / Render) |
 
-## Scripts
+---
 
-- `npm run dev` — Run backend and frontend in watch mode
-- `npm run build` — Type-check and build the production bundle (`dist/`)
-- `npm start` — Run the production server (`tsx server/index.ts`)
-- `npm test` — Run `node server/verify.mjs`
+## Scripts & Tech Stack
 
-## Stack
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Run Express + WebSocket API and Vite client together |
+| `npm run build` | Type-check (`tsc -b`) and build `dist/` (`vite build`) |
+| `npm start` | Start the production server (`tsx server/index.ts`) |
+| `npm test` | Run API verification suite (`node server/verify.mjs`) |
 
-- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Lucide icons
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Three.js, Lucide Icons
 - **Backend:** Express 5, `ws`, `jsonwebtoken`, `bcryptjs`, `nodemailer`, `pg`, `helmet`, `express-rate-limit`
 
-## Deploying
+---
 
-There's a `render.yaml` in the root for deploying the full-stack app to Render (`npm install && npm run build` -> `npm start`, health check at `/api/health`).
+## Deploy to Render
+
+This repo includes [render.yaml](render.yaml) for full-stack deployment (frontend + Express + WebSockets together):
+- **Build Command:** `npm install && npm run build`
+- **Start Command:** `npm start`
+- **Health Check:** `/api/health`

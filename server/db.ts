@@ -160,13 +160,16 @@ if (userCount.count === 0) {
   );
   insertUser.run(
     'usr-demo-1',
-    'Aarav Sen',
+    'Sanu',
     'demo@cinedistrict.in',
     bcrypt.hashSync('demo123', 10),
     'user',
     now
   );
 }
+
+// Rename legacy seeded demo user from Aarav Sen to Sanu on existing DBs
+db.prepare("UPDATE users SET name = 'Sanu' WHERE id = 'usr-demo-1' AND name = 'Aarav Sen'").run();
 
 // Seed initial community reviews if empty
 const reviewCount = db.prepare('SELECT COUNT(*) as count FROM reviews').get() as { count: number };

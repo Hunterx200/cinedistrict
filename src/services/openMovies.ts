@@ -211,14 +211,34 @@ export async function searchOpenMovies(query: string): Promise<Movie[]> {
 
 const trailerCache = new Map<string, string>();
 
+async function isYoutubeEmbeddable(videoId: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`
+    );
+    return res.ok;
+  } catch {
+    return true;
+  }
+}
+
+const PIPED_INSTANCES = [
+  'https://api.piped.private.coffee',
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+];
+
 /**
  * Resolves a real YouTube trailer ID for any searched movie with zero API key
- * using the CORS-enabled Piped search API.
+ * using CORS-enabled Piped search APIs, verifying embeddability via YouTube oEmbed.
  */
-export async function enrichOpenMovieTrailer(movie: Movie): Promise<Movie> {
-  if (movie.youtubeTrailerId) return movie;
+export async function enrichOpenMovieTrailer(
+  movie: Movie,
+  skipIds?: Set<string>
+): Promise<Movie> {
+  if (movie.youtubeTrailerId && !skipIds?.has(movie.youtubeTrailerId)) return movie;
   const cached = trailerCache.get(movie.id);
-  if (cached) return { ...movie, youtubeTrailerId: cached };
+  if (cached && !skipIds?.has(cached)) return { ...movie, youtubeTrailerId: cached };
 
   try {
     const yearHint =
@@ -226,29 +246,52 @@ export async function enrichOpenMovieTrailer(movie: Movie): Promise<Movie> {
         ? movie.releaseDate.slice(0, 4)
         : '';
     const q = encodeURIComponent(`${movie.title} ${yearHint} official trailer`.trim());
-    const res = await fetch(
-      `https://api.piped.private.coffee/search?q=${q}&filter=videos`
-    );
-    if (!res.ok) return movie;
 
-    const data = (await res.json()) as {
-      items?: { url?: string; title?: string }[];
-    };
-    const items = data.items || [];
-    const preferred =
-      items.find(
-        (it) =>
-          it.url &&
-          /trailer|teaser/i.test(it.title || '')
-      ) || items[0];
+    let items: { url?: string; title?: string }[] = [];
+    for (const base of PIPED_INSTANCES) {
+      try {
+        const res = await fetch(`${base}/search?q=${q}&filter=videos`);
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          items?: { url?: string; title?: string }[];
+        };
+        if (data.items && data.items.length > 0) {
+          items = data.items;
+          break;
+        }
+      } catch {
+        // try next Piped instance
+      }
+    }
+    if (items.length === 0) return { ...movie, youtubeTrailerId: undefined };
 
-    const match = preferred?.url?.match(/v=([a-zA-Z0-9_-]{11})/);
-    if (match?.[1]) {
-      trailerCache.set(movie.id, match[1]);
-      return { ...movie, youtubeTrailerId: match[1] };
+    const prioritized = [
+      ...items.filter((it) => it.url && /trailer|teaser/i.test(it.title || '')),
+      ...items.filter((it) => it.url && !/trailer|teaser/i.test(it.title || '')),
+    ];
+
+    const candidateIds: string[] = [];
+    for (const it of prioritized) {
+      const m = it.url?.match(/v=([a-zA-Z0-9_-]{11})/);
+      if (m?.[1] && !skipIds?.has(m[1]) && !candidateIds.includes(m[1])) {
+        candidateIds.push(m[1]);
+      }
+      if (candidateIds.length >= 8) break;
+    }
+
+    for (const id of candidateIds) {
+      if (await isYoutubeEmbeddable(id)) {
+        trailerCache.set(movie.id, id);
+        return { ...movie, youtubeTrailerId: id };
+      }
+    }
+
+    if (candidateIds[0]) {
+      trailerCache.set(movie.id, candidateIds[0]);
+      return { ...movie, youtubeTrailerId: candidateIds[0] };
     }
   } catch {
     // Fallback to animated poster reel if network fails
   }
-  return movie;
+  return { ...movie, youtubeTrailerId: undefined };
 }

@@ -3,6 +3,7 @@ import { CastMember, Movie, MovieReview } from '../types/cinema';
 import { PosterArtwork } from './PosterArtwork';
 import { resolveCastPhoto, resolveMoviePoster, resolveMoviePosterFallback } from '../services/posterResolver';
 import { ActorProfile, fetchActorFilmography } from '../services/actorService';
+import { enrichOpenMovieTrailer } from '../services/openMovies';
 import { AuthUser, deleteReviewApi, fetchReviewsApi, postReviewApi } from '../services/api';
 import {
   ArrowLeft,
@@ -181,6 +182,43 @@ export const MoviePage: React.FC<MoviePageProps> = ({
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
+  const [activeYoutubeId, setActiveYoutubeId] = useState<string | undefined>(movie.youtubeTrailerId);
+  const failedYtIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    failedYtIdsRef.current.clear();
+    setActiveYoutubeId(movie.youtubeTrailerId);
+  }, [movie.id, movie.youtubeTrailerId]);
+
+  useEffect(() => {
+    if (!activeYoutubeId) return;
+    let cancelled = false;
+    const handleMessage = (ev: MessageEvent) => {
+      if (typeof ev.origin !== 'string' || !ev.origin.includes('youtube.com')) return;
+      try {
+        const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        if (data?.event === 'onError' && activeYoutubeId) {
+          failedYtIdsRef.current.add(activeYoutubeId);
+          enrichOpenMovieTrailer(movie, failedYtIdsRef.current)
+            .then((enriched) => {
+              if (!cancelled) {
+                setActiveYoutubeId(enriched.youtubeTrailerId);
+              }
+            })
+            .catch(() => {
+              if (!cancelled) setActiveYoutubeId(undefined);
+            });
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('message', handleMessage);
+    };
+  }, [activeYoutubeId, movie]);
   const [reviews, setReviews] = useState<MovieReview[]>(() => {
     try {
       const saved = localStorage.getItem(`cinedistrict_reviews_${movie.id}`);
@@ -313,11 +351,17 @@ export const MoviePage: React.FC<MoviePageProps> = ({
       {/* Full-Screen Unobstructed Trailer Hero (matching reference layout) */}
       <section className="relative w-full h-[calc(100svh-4rem)] min-h-[520px] flex flex-col justify-between overflow-hidden border-b border-white/10 bg-black">
         {/* Full-screen Official YouTube Trailer OR Direct Video Preview OR Poster Scene Reel */}
-        {movie.youtubeTrailerId ? (
+        {activeYoutubeId ? (
           <iframe
             ref={iframeRef}
+            onLoad={() => {
+              iframeRef.current?.contentWindow?.postMessage(
+                JSON.stringify({ event: 'listening' }),
+                '*'
+              );
+            }}
             className="absolute inset-0 w-full h-full scale-[1.12] pointer-events-none"
-            src={`https://www.youtube.com/embed/${movie.youtubeTrailerId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${movie.youtubeTrailerId}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`}
+            src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${activeYoutubeId}&rel=0&modestbranding=1&controls=0&iv_load_policy=3&cc_load_policy=0&fs=0&disablekb=1&enablejsapi=1`}
             title={`${movie.title} Official Trailer`}
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
@@ -357,7 +401,7 @@ export const MoviePage: React.FC<MoviePageProps> = ({
             <span>Back</span>
           </button>
 
-          {!movie.youtubeTrailerId && (
+          {!activeYoutubeId && (
             <button
               onClick={() => {
                 const v = videoRef.current;

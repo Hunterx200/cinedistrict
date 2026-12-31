@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { BookingRecord } from '../types/cinema';
 import { TicketQrCode } from './TicketQrCode';
 import { downloadTicketPng } from '../utils/downloadTicket';
-import { Ticket, X, MapPin, Calendar, Download, Copy, Ban, Share2 } from 'lucide-react';
+import { verifyTicketApi } from '../services/api';
+import { Ticket, X, MapPin, Calendar, Download, Copy, Ban, Share2, ShieldCheck } from 'lucide-react';
 
 interface MyBookingsModalProps {
   isOpen: boolean;
@@ -20,7 +21,36 @@ export const MyBookingsModal: React.FC<MyBookingsModalProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [tab, setTab] = useState<'CONFIRMED' | 'CANCELLED'>('CONFIRMED');
+  const [verifyState, setVerifyState] = useState<Record<string, { status: 'loading' | 'valid' | 'invalid'; label: string }>>({});
   if (!isOpen) return null;
+
+  const handleVerifyTicket = async (b: BookingRecord) => {
+    setVerifyState((prev) => ({
+      ...prev,
+      [b.bookingId]: { status: 'loading', label: 'Checking...' },
+    }));
+    try {
+      const res = await verifyTicketApi(b.bookingId);
+      setVerifyState((prev) => ({
+        ...prev,
+        [b.bookingId]: {
+          status: res.valid ? 'valid' : 'invalid',
+          label: res.valid
+            ? `Authentic (${res.status || 'CONFIRMED'})`
+            : 'Invalid / Cancelled',
+        },
+      }));
+    } catch {
+      const isLocalValid = b.status !== 'CANCELLED';
+      setVerifyState((prev) => ({
+        ...prev,
+        [b.bookingId]: {
+          status: isLocalValid ? 'valid' : 'invalid',
+          label: isLocalValid ? 'Valid Local Pass' : 'Cancelled Pass',
+        },
+      }));
+    }
+  };
 
   const activeBookings = bookings.filter((b) => b.status !== 'CANCELLED');
   const cancelledBookings = bookings.filter((b) => b.status === 'CANCELLED');
@@ -158,6 +188,16 @@ export const MyBookingsModal: React.FC<MyBookingsModalProps> = ({
                       title="Share Ticket"
                     >
                       <Share2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleVerifyTicket(b)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                      title="Verify QR Signature"
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>
+                        {verifyState[b.bookingId] ? verifyState[b.bookingId].label : 'Verify QR'}
+                      </span>
                     </button>
                     {tab === 'CONFIRMED' && onCancelBooking && b.cancellationAvailable !== false && (
                       confirmCancelId === b.bookingId ? (

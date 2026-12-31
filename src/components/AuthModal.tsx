@@ -379,7 +379,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
               onClick={() => fillDemo('demo@cinedistrict.in', 'demo123')}
               className="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs text-zinc-200 text-left cursor-pointer"
             >
-              <div className="font-bold text-white">Demo User</div>
+              <div className="font-bold text-white">Demo User (Sanu)</div>
               <div className="text-[10px] text-zinc-400 truncate">demo@cinedistrict.in</div>
             </button>
             <button

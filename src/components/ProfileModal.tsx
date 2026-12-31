@@ -497,7 +497,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   type="text"
                   value={savedUpiId}
                   onChange={(e) => setSavedUpiId(e.target.value)}
-                  placeholder="e.g. aarav@okaxis"
+                  placeholder="e.g. sanu@okaxis"
                   className="w-full bg-white/[0.05] border border-white/10 focus:border-[#F84464] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none"
                 />
               </div>

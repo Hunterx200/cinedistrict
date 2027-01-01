@@ -213,18 +213,18 @@ export const Navbar: React.FC<NavbarProps> = ({
     );
   };
   return (
-    <header className="theme-navbar sticky top-0 z-40 border-b border-white/12 bg-[#0F131D]/82 backdrop-blur-xl transition-colors">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+    <header className="theme-navbar sticky top-0 z-40 border-b border-white/12 bg-[#0F131D]/82 backdrop-blur-xl transition-colors overflow-x-clip">
+      <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
         {/* Brand */}
         <button
           onClick={onResetHome}
-          className="flex items-center gap-2 group shrink-0 text-left cursor-pointer"
+          className="flex items-center gap-1.5 sm:gap-2 group shrink-0 text-left cursor-pointer"
         >
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#F84464] to-[#E5A93C] flex items-center justify-center shadow-lg shadow-[#F84464]/20 group-hover:scale-105 transition-transform">
-            <Clapperboard className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+          <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#F84464] to-[#E5A93C] flex items-center justify-center shadow-lg shadow-[#F84464]/20 group-hover:scale-105 transition-transform">
+            <Clapperboard className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-white" />
           </div>
           <div className="leading-none">
-            <span className="theme-heading font-display font-extrabold text-base sm:text-lg tracking-tight text-white">
+            <span className="theme-heading font-display font-extrabold text-sm sm:text-lg tracking-tight text-white">
               Cine<span className="text-[#F84464]">District</span>
             </span>
             <span className="theme-subtext hidden sm:block text-[10px] uppercase tracking-[0.2em] text-zinc-400 font-medium">
@@ -234,7 +234,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Search Bar with 2-letter Autocomplete */}
-        <div ref={searchBoxRef} className="flex-1 max-w-xl hidden md:block relative">
+        <div ref={searchBoxRef} className="flex-1 min-w-0 max-w-xl hidden md:block relative">
           <div className="relative">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -283,22 +283,22 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           {/* Mobile Search Icon Toggle */}
           <button
             onClick={() => setIsMobileSearchOpen((o) => !o)}
-            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden p-1 min-[380px]:p-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label="Toggle search"
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
           <button
             onClick={onOpenBookings}
-            className="md:hidden relative p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden relative p-1 min-[380px]:p-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label="My Tickets"
           >
-            <Ticket className="w-4 h-4" />
+            <Ticket className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             {bookingCount > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 text-[10px] leading-4 text-center rounded-full bg-[#F84464] text-white font-bold">
                 {bookingCount}
@@ -308,7 +308,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenCinemas}
-            className={`md:hidden p-1.5 sm:p-2 rounded-xl border cursor-pointer transition-colors ${
+            className={`md:hidden p-1 min-[380px]:p-1.5 rounded-xl border cursor-pointer transition-colors ${
               isCinemasView
                 ? 'bg-[#F84464]/20 border-[#F84464] text-[#FF6B84]'
                 : 'theme-select bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-zinc-200'
@@ -316,32 +316,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label="Browse cinemas"
             title="Cinemas"
           >
-            <Building2 className="w-4 h-4 text-[#F84464]" />
+            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F84464]" />
           </button>
 
           <button
             onClick={onOpenCityModal}
-            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
+            className="md:hidden p-1 min-[380px]:p-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer"
             aria-label={`Select city (${selectedCity})`}
           >
-            <MapPin className="w-4 h-4 text-amber-400" />
+            <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
           </button>
 
           <button
             onClick={onToggleTheme}
-            className="theme-select md:hidden p-1.5 sm:p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer transition-colors"
+            className="theme-select md:hidden p-1 min-[380px]:p-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 cursor-pointer transition-colors"
             aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
             title={isLightTheme ? 'Dark Mode' : 'Light Mode'}
           >
-            {isLightTheme ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
+            {isLightTheme ? <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />}
           </button>
 
           <button
             onClick={onOpenOffers}
-            className="md:hidden p-1.5 sm:p-2 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
+            className="md:hidden p-1 min-[380px]:p-1.5 rounded-xl bg-amber-400 text-black font-bold cursor-pointer"
             aria-label="Offers"
           >
-            <BadgePercent className="w-4 h-4" />
+            <BadgePercent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
           {/* Desktop Right Actions */}
@@ -396,11 +396,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           {user ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0.5 sm:gap-1.5">
               {user.role === 'admin' && (
                 <button
                   onClick={onOpenAdmin}
-                  className="theme-amber-pill inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-xs font-bold text-amber-300 cursor-pointer"
+                  className="theme-amber-pill inline-flex items-center gap-1 p-1 min-[380px]:p-1.5 sm:px-2.5 sm:py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-xs font-bold text-amber-300 cursor-pointer"
                   title="Admin Dashboard"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -409,7 +409,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
               <button
                 onClick={onOpenProfile}
-                className="theme-select inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer"
+                className="theme-select inline-flex items-center gap-1.5 p-1 min-[380px]:p-1.5 sm:px-2.5 sm:py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer"
                 title={`Profile & Preferences (${user.name})`}
               >
                 <User className="w-3.5 h-3.5 text-[#F84464]" />

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { City, Movie } from '../types/cinema';
 import { Clapperboard, MapPin, Mic, MicOff, Search, Ticket, X, ChevronDown, BadgePercent, Star, Sun, Moon, User, ShieldCheck, Building2 } from 'lucide-react';
 import type { AuthUser } from '../services/api';
@@ -480,68 +481,70 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
 
       {/* Google / YouTube Style Voice Search Modal */}
-      {isListening && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
-          onClick={toggleVoiceSearch}
-        >
+      {isListening &&
+        createPortal(
           <div
-            className="relative w-full max-w-md rounded-3xl bg-[#11141E] border border-white/15 p-8 shadow-2xl flex flex-col items-center text-center space-y-6"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            onClick={toggleVoiceSearch}
           >
-            <button
-              onClick={toggleVoiceSearch}
-              className="absolute top-4 right-4 p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white cursor-pointer"
-              aria-label="Close voice search"
+            <div
+              className="relative w-full max-w-md rounded-3xl bg-[#11141E] border border-white/15 p-8 shadow-2xl flex flex-col items-center text-center space-y-6"
+              onClick={(e) => e.stopPropagation()}
             >
-              <X className="w-4 h-4" />
-            </button>
+              <button
+                onClick={toggleVoiceSearch}
+                className="absolute top-4 right-4 p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white cursor-pointer"
+                aria-label="Close voice search"
+              >
+                <X className="w-4 h-4" />
+              </button>
 
-            <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-widest text-[#FF6B84]">
-                Voice Search
-              </p>
-              <h3 className="font-display text-xl font-bold text-white">
-                {voiceError ? 'Could not hear you' : 'Listening...'}
-              </h3>
-            </div>
-
-            {/* Animated Mic Pulse */}
-            <button
-              onClick={toggleVoiceSearch}
-              className="relative w-24 h-24 rounded-full bg-[#F84464] flex items-center justify-center text-white shadow-2xl shadow-[#F84464]/40 cursor-pointer"
-              aria-label="Stop listening"
-            >
-              <span className="absolute inset-0 rounded-full border-2 border-[#F84464] animate-ping opacity-45" />
-              <Mic className="w-10 h-10 relative z-10" />
-            </button>
-
-            {/* Live Transcript Display */}
-            <div className="min-h-[56px] flex items-center justify-center px-4">
-              {voiceError ? (
-                <p className="text-sm text-rose-400">{voiceError}</p>
-              ) : voiceTranscript ? (
-                <p className="font-display text-2xl font-extrabold text-white">
-                  &ldquo;{voiceTranscript}&rdquo;
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-widest text-[#FF6B84]">
+                  Voice Search
                 </p>
-              ) : (
-                <p className="text-sm text-zinc-400">
-                  Say a movie name like <span className="text-zinc-200 font-semibold">&ldquo;Ramayana&rdquo;</span>,{' '}
-                  <span className="text-zinc-200 font-semibold">&ldquo;Pushpa 2&rdquo;</span>, or{' '}
-                  <span className="text-zinc-200 font-semibold">&ldquo;Bohurupi&rdquo;</span>
-                </p>
-              )}
-            </div>
+                <h3 className="font-display text-xl font-bold text-white">
+                  {voiceError ? 'Could not hear you' : 'Listening...'}
+                </h3>
+              </div>
 
-            <button
-              onClick={toggleVoiceSearch}
-              className="px-5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-300 cursor-pointer"
-            >
-              Tap to stop
-            </button>
-          </div>
-        </div>
-      )}
+              {/* Animated Mic Pulse */}
+              <button
+                onClick={toggleVoiceSearch}
+                className="relative w-24 h-24 rounded-full bg-[#F84464] flex items-center justify-center text-white shadow-2xl shadow-[#F84464]/40 cursor-pointer"
+                aria-label="Stop listening"
+              >
+                <span className="absolute inset-0 rounded-full border-2 border-[#F84464] animate-ping opacity-45" />
+                <Mic className="w-10 h-10 relative z-10" />
+              </button>
+
+              {/* Live Transcript Display */}
+              <div className="min-h-[56px] flex items-center justify-center px-4">
+                {voiceError ? (
+                  <p className="text-sm text-rose-400">{voiceError}</p>
+                ) : voiceTranscript ? (
+                  <p className="font-display text-2xl font-extrabold text-white">
+                    &ldquo;{voiceTranscript}&rdquo;
+                  </p>
+                ) : (
+                  <p className="text-sm text-zinc-400">
+                    Say a movie name like <span className="text-zinc-200 font-semibold">&ldquo;Ramayana&rdquo;</span>,{' '}
+                    <span className="text-zinc-200 font-semibold">&ldquo;Pushpa 2&rdquo;</span>, or{' '}
+                    <span className="text-zinc-200 font-semibold">&ldquo;Bohurupi&rdquo;</span>
+                  </p>
+                )}
+              </div>
+
+              <button
+                onClick={toggleVoiceSearch}
+                className="px-5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-300 cursor-pointer"
+              >
+                Tap to stop
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </header>
   );
 };

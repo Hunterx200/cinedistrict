@@ -57,12 +57,42 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   next();
 }
 
+export function isConfiguredAdminEmail(email: string): boolean {
+  const raw = (process.env.ADMIN_EMAIL || '').trim();
+  if (!raw) return false;
+  const normalized = email.trim().toLowerCase();
+  return raw
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(normalized);
+}
+
+export function resolveUserRole(email: string, dbRole: 'user' | 'admin'): 'user' | 'admin' {
+  const raw = (process.env.ADMIN_EMAIL || '').trim();
+  if (raw) {
+    return isConfiguredAdminEmail(email) ? 'admin' : 'user';
+  }
+  return dbRole;
+}
+
 export function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   requireAuth(req, res, () => {
-    if (req.user?.role !== 'admin') {
+    const effectiveRole = req.user ? resolveUserRole(req.user.email, req.user.role) : 'user';
+    if (effectiveRole !== 'admin') {
       res.status(403).json({ error: 'Admin access required' });
       return;
     }
+
+    const adminPin = (process.env.ADMIN_PIN || '').trim();
+    if (adminPin) {
+      const providedPin = String(req.headers['x-admin-pin'] || '').trim();
+      if (!providedPin || providedPin !== adminPin) {
+        res.status(403).json({ error: 'Admin PIN required.', code: 'ADMIN_PIN_REQUIRED' });
+        return;
+      }
+    }
+
     next();
   });
 }

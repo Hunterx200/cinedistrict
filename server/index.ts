@@ -1,3 +1,4 @@
+import './env';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import {
   optionalAuth,
   requireAdmin,
   requireAuth,
+  resolveUserRole,
   signTicketQr,
   signToken,
 } from './auth';
@@ -262,7 +264,8 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
 
-  const user = { id: row.id, name: row.name, email: row.email, role: row.role };
+  const role = resolveUserRole(row.email, row.role);
+  const user = { id: row.id, name: row.name, email: row.email, role };
   res.json({ token: signToken(user), user });
 });
 
@@ -281,7 +284,7 @@ app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
       id: row.id,
       name: row.name,
       email: row.email,
-      role: row.role,
+      role: resolveUserRole(String(row.email), row.role as 'user' | 'admin'),
       phone: row.phone || undefined,
       preferredCity: row.preferred_city || undefined,
       preferredLanguage: row.preferred_language || undefined,
@@ -311,7 +314,7 @@ app.patch('/api/auth/profile', requireAuth, (req: AuthedRequest, res) => {
     id: String(row.id),
     name: String(row.name),
     email: String(row.email),
-    role: row.role as 'user' | 'admin',
+    role: resolveUserRole(String(row.email), row.role as 'user' | 'admin'),
     phone: row.phone ? String(row.phone) : undefined,
     preferredCity: row.preferred_city ? String(row.preferred_city) : undefined,
     preferredLanguage: row.preferred_language ? String(row.preferred_language) : undefined,
@@ -372,7 +375,8 @@ app.post('/api/auth/otp/verify', (req, res) => {
       row = { id, name, email, role: 'user' };
     }
 
-    const user = { id: row.id, name: row.name, email: row.email, role: row.role };
+    const role = resolveUserRole(row.email, row.role);
+    const user = { id: row.id, name: row.name, email: row.email, role };
     res.json({ token: signToken(user), user });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'OTP verification failed.' });
@@ -828,6 +832,12 @@ app.post('/api/bookings', requireAuth, (req: AuthedRequest, res) => {
   broadcastShowUpdate(showKey);
 
   if (req.user?.email) {
+    const host = req.get('host');
+    const baseUrl = host ? `${req.protocol}://${host}` : (process.env.CLIENT_URL || '').trim();
+    const ticketUrl = baseUrl
+      ? `${baseUrl.replace(/\/$/, '')}/api/tickets/download/${encodeURIComponent(bookingId)}?sig=${encodeURIComponent(qrSignature)}`
+      : undefined;
+
     sendBookingConfirmationEmail(req.user.email, {
       bookingId,
       movieTitle: String(movieTitle || 'Movie'),
@@ -838,6 +848,7 @@ app.post('/api/bookings', requireAuth, (req: AuthedRequest, res) => {
       showFormat: String(showFormat || '2D'),
       seats,
       totalAmount,
+      ticketUrl,
     }).catch(() => {});
   }
 
@@ -964,6 +975,192 @@ app.get('/api/tickets/verify/:bookingId', (req, res) => {
     dateLabel: row.date_label,
     seats,
   });
+});
+
+function escHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildDeterministicQrSvg(seedText: string, size = 144): string {
+  const cells = 21;
+  const cellSize = size / cells;
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i += 1) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  const isFinder = (r: number, c: number) =>
+    (r < 7 && c < 7) || (r < 7 && c >= cells - 7) || (r >= cells - 7 && c < 7);
+
+  const rects: string[] = [];
+  for (let r = 0; r < cells; r += 1) {
+    for (let c = 0; c < cells; c += 1) {
+      let dark = false;
+      if (isFinder(r, c)) {
+        const lr = r >= cells - 7 ? r - (cells - 7) : r;
+        const lc = c >= cells - 7 ? c - (cells - 7) : c;
+        dark =
+          lr === 0 ||
+          lr === 6 ||
+          lc === 0 ||
+          lc === 6 ||
+          (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+      } else {
+        hash ^= (r * 31 + c * 17) & 0xff;
+        hash = Math.imul(hash, 16777619);
+        dark = (hash >>> 28) % 2 === 0;
+      }
+      if (dark) {
+        rects.push(
+          `<rect x="${(c * cellSize).toFixed(2)}" y="${(r * cellSize).toFixed(2)}" width="${cellSize.toFixed(2)}" height="${cellSize.toFixed(2)}" fill="#090B10"/>`
+        );
+      }
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="background:#FFFFFF;border-radius:10px;padding:8px;">${rects.join('')}</svg>`;
+}
+
+app.get('/api/tickets/download/:bookingId', (req, res) => {
+  const sig = String(req.query.sig || '').trim();
+  const row = db
+    .prepare(
+      `SELECT booking_id, show_key, movie_title, movie_language, movie_certification,
+              theatre_name, theatre_city, show_time, show_format, date_label,
+              seats_json, total_amount, qr_signature, status
+       FROM bookings WHERE booking_id = ?`
+    )
+    .get(req.params.bookingId) as Record<string, unknown> | undefined;
+
+  if (!row) {
+    res.status(404).send('<h2>Ticket not found.</h2>');
+    return;
+  }
+
+  const seats = JSON.parse(String(row.seats_json || '[]')) as string[];
+  const expected = signTicketQr(String(row.booking_id), String(row.show_key), seats);
+  if (!sig || sig !== expected || sig !== String(row.qr_signature || '')) {
+    res.status(403).send('<h2>Invalid or unauthorized ticket link.</h2>');
+    return;
+  }
+
+  const bookingId = String(row.booking_id);
+  const movieTitle = String(row.movie_title || 'Movie');
+  const movieMeta = `${String(row.movie_language || 'Hindi')} • ${String(row.show_format || '2D')} • ${String(row.movie_certification || 'UA')}`;
+  const theatreLine = `${String(row.theatre_name || 'Theatre')}, ${String(row.theatre_city || 'Kolkata')}`;
+  const scheduleLine = `${String(row.date_label || '')} • ${String(row.show_time || '')}`;
+  const seatsLine = seats.join(', ');
+  const totalAmount = Number(row.total_amount || 0);
+  const status = String(row.status || 'CONFIRMED');
+  const qrSvg = buildDeterministicQrSvg(`${bookingId}|${seatsLine}|${sig}`);
+
+  const ticketPayloadJson = JSON.stringify({
+    bookingId,
+    movieTitle,
+    movieMeta,
+    theatreLine,
+    scheduleLine,
+    seatsLine,
+    totalAmount,
+    status,
+    sig,
+  });
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>M-Ticket • ${escHtml(bookingId)}</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#07090E;color:#F4F4F5;font-family:Inter,Arial,sans-serif;padding:20px;}
+    .card{width:100%;max-width:680px;background:linear-gradient(135deg,#1A1025 0%,#11141E 55%,#090B10 100%);border:1px solid rgba(255,255,255,0.14);border-top:6px solid #F84464;border-radius:18px;padding:28px;display:flex;gap:24px;align-items:center;justify-content:space-between;box-sizing:border-box;box-shadow:0 24px 60px rgba(0,0,0,0.55);}
+    .info{flex:1;min-width:0;}
+    .brand{color:#F84464;font-size:13px;font-weight:800;letter-spacing:1.5px;margin-bottom:8px;}
+    .title{font-size:26px;font-weight:800;color:#FFF;margin:0 0 4px;}
+    .meta{font-size:13px;color:#D4D4D8;margin:0 0 18px;}
+    .label{font-size:11px;font-weight:700;letter-spacing:1px;color:#A1A1AA;margin:12px 0 3px;text-transform:uppercase;}
+    .val{font-size:15px;font-weight:700;color:#FFF;margin:0;}
+    .gold{color:#FBBF24;}
+    .qr{text-align:center;flex-shrink:0;}
+    .status{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:${status === 'CONFIRMED' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'};color:${status === 'CONFIRMED' ? '#10B981' : '#EF4444'};}
+    .actions{margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;justify-content:center;}
+    button{cursor:pointer;border:none;border-radius:10px;padding:12px 20px;font-size:14px;font-weight:700;}
+    .btn-primary{background:#F84464;color:#FFF;}
+    .btn-secondary{background:#1E293B;color:#F8FAFC;border:1px solid rgba(255,255,255,0.14);}
+    @media (max-width:600px){.card{flex-direction:column;align-items:flex-start;}.qr{align-self:center;}}
+    @media print{body{background:#FFF;padding:0;}.actions{display:none;}.card{box-shadow:none;}}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="info">
+      <div class="brand">CINEDISTRICT • M-TICKET PASS</div>
+      <h1 class="title">${escHtml(movieTitle)}</h1>
+      <p class="meta">${escHtml(movieMeta)}</p>
+      <div class="label">Theatre</div>
+      <p class="val">${escHtml(theatreLine)}</p>
+      <div class="label">Showtime</div>
+      <p class="val gold">${escHtml(scheduleLine)}</p>
+      <div class="label">Seats &amp; Amount</div>
+      <p class="val">${escHtml(seatsLine)} • ₹${totalAmount}</p>
+      <div class="label">Booking ID</div>
+      <p class="val">${escHtml(bookingId)}</p>
+    </div>
+    <div class="qr">
+      ${qrSvg}
+      <div class="status">${escHtml(status)}</div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn-primary" onclick="downloadPng()">Download PNG Ticket</button>
+    <button class="btn-secondary" onclick="window.print()">Print / Save PDF</button>
+  </div>
+  <script>
+    const TICKET = ${ticketPayloadJson};
+    function downloadPng() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 900; canvas.height = 460;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const g = ctx.createLinearGradient(0, 0, 900, 460);
+      g.addColorStop(0, '#1A1025'); g.addColorStop(0.55, '#11141E'); g.addColorStop(1, '#090B10');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 900, 460);
+      ctx.fillStyle = '#F84464'; ctx.fillRect(0, 0, 900, 8);
+      ctx.font = 'bold 18px Inter, Arial, sans-serif'; ctx.fillText('CINEDISTRICT  •  M-TICKET PASS', 40, 52);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '800 34px Inter, Arial, sans-serif'; ctx.fillText(TICKET.movieTitle, 40, 108);
+      ctx.fillStyle = '#D4D4D8'; ctx.font = '600 17px Inter, Arial, sans-serif'; ctx.fillText(TICKET.movieMeta, 40, 142);
+      ctx.fillStyle = '#A1A1AA'; ctx.font = '600 14px Inter, Arial, sans-serif'; ctx.fillText('THEATRE & SCREEN', 40, 198);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 20px Inter, Arial, sans-serif'; ctx.fillText(TICKET.theatreLine, 40, 226);
+      ctx.fillStyle = '#FBBF24'; ctx.font = '600 17px Inter, Arial, sans-serif'; ctx.fillText(TICKET.scheduleLine, 40, 256);
+      ctx.fillStyle = '#A1A1AA'; ctx.font = '600 14px Inter, Arial, sans-serif'; ctx.fillText('SEATS & TOTAL', 40, 310);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '800 24px Inter, Arial, sans-serif'; ctx.fillText(TICKET.seatsLine + '  •  ₹' + TICKET.totalAmount, 40, 342);
+      ctx.fillStyle = '#A1A1AA'; ctx.font = '600 14px Inter, Arial, sans-serif'; ctx.fillText('BOOKING ID', 40, 392);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 18px Inter, Arial, sans-serif'; ctx.fillText(TICKET.bookingId + '  (' + TICKET.status + ')', 40, 420);
+
+      const svgEl = document.querySelector('.qr svg');
+      const xml = new XMLSerializer().serializeToString(svgEl);
+      const img = new Image();
+      img.onload = () => {
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(660, 120, 180, 180);
+        ctx.drawImage(img, 668, 128, 164, 164);
+        const a = document.createElement('a');
+        a.download = 'CineDistrict-' + TICKET.bookingId + '.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+      };
+      img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
+    }
+  </script>
+</body>
+</html>`);
 });
 
 // ==================== THEATRES (DATABASE-DRIVEN) ====================

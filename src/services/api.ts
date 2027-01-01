@@ -134,6 +134,25 @@ export function getHolderId(): string {
   }
 }
 
+const ADMIN_PIN_KEY = 'cinedistrict_admin_pin';
+
+export function getAdminPin(): string {
+  try {
+    return sessionStorage.getItem(ADMIN_PIN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAdminPin(pin: string | null) {
+  try {
+    if (pin) sessionStorage.setItem(ADMIN_PIN_KEY, pin);
+    else sessionStorage.removeItem(ADMIN_PIN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   const headers: Record<string, string> = {
@@ -141,6 +160,10 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (path.startsWith('/api/admin')) {
+    const pin = getAdminPin();
+    if (pin) headers['x-admin-pin'] = pin;
+  }
 
   const res = await fetch(path, { ...options, headers });
   const contentType = res.headers.get('content-type') || '';

@@ -10,6 +10,7 @@ import {
   deleteAdminTheatreApi,
   fetchAdminStatsApi,
   fetchTheatresApi,
+  setAdminPin,
   verifyTicketApi,
 } from '../services/api';
 
@@ -64,16 +65,52 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [verifyError, setVerifyError] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pinRequired, setPinRequired] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const loadAdminData = () => {
+    setError('');
     fetchAdminStatsApi()
-      .then(setStats)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load stats'));
+      .then((data) => {
+        setPinRequired(false);
+        setPinError('');
+        setStats(data);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Failed to load stats';
+        if (msg.toLowerCase().includes('admin pin required')) {
+          setPinRequired(true);
+          setStats(null);
+        } else {
+          setError(msg);
+        }
+      });
     fetchTheatresApi()
       .then(({ theatres: list }) => setTheatres(list))
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    loadAdminData();
   }, [isOpen]);
+
+  const handleUnlockPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = pinInput.trim();
+    if (!trimmed) return;
+    setPinError('');
+    setAdminPin(trimmed);
+    try {
+      const data = await fetchAdminStatsApi();
+      setPinRequired(false);
+      setStats(data);
+    } catch (err) {
+      setAdminPin(null);
+      setPinError(err instanceof Error ? err.message : 'Incorrect Admin PIN.');
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -201,6 +238,36 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           </button>
         </div>
 
+        {/* Admin Secret PIN Gate */}
+        {pinRequired ? (
+          <form
+            onSubmit={handleUnlockPin}
+            className="p-6 rounded-2xl bg-white/[0.04] border border-amber-400/25 space-y-4 max-w-md mx-auto my-6"
+          >
+            <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
+              <Lock className="w-4 h-4" /> Admin Secret PIN Required
+            </div>
+            <p className="text-xs text-zinc-400">
+              Enter your configured <code className="text-zinc-200">ADMIN_PIN</code> to unlock the CineDistrict Admin Dashboard.
+            </p>
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Enter Admin PIN"
+              autoFocus
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/15 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+            />
+            {pinError && <p className="text-xs text-rose-400">{pinError}</p>}
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-sm cursor-pointer"
+            >
+              Unlock Admin Portal
+            </button>
+          </form>
+        ) : (
+        <>
         {/* Live DB Stats */}
         {stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -478,6 +545,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               ))}
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

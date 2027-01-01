@@ -24,7 +24,32 @@ export function normalizeIdentifier(channel: OtpChannel, raw: string): string {
   return normalizePhone(raw);
 }
 
-async function sendEmailOtp(to: string, code: string): Promise<boolean> {
+interface EmailPayload {
+  to: string;
+  subject: string;
+  html: string;
+  fromName: string;
+}
+
+/**
+ * Sends an email via an HTTPS webhook (e.g. Google Apps Script) when configured,
+ * or falls back to Gmail SMTP with short timeouts so blocked ports never hang.
+ */
+async function sendEmail({ to, subject, html, fromName }: EmailPayload): Promise<boolean> {
+  const webhookUrl = (process.env.EMAIL_WEBHOOK_URL || '').trim();
+  if (webhookUrl) {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, html, fromName }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      throw new Error(`Email webhook error (${res.status})`);
+    }
+    return true;
+  }
+
   const user = (process.env.SMTP_USER || '').trim();
   const pass = (process.env.SMTP_PASS || '').trim();
   if (!user || !pass) return false;
@@ -32,11 +57,24 @@ async function sendEmailOtp(to: string, code: string): Promise<boolean> {
   const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: { user, pass },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
   });
 
   await transporter.sendMail({
-    from: `"CineDistrict" <${user}>`,
+    from: `"${fromName}" <${user}>`,
     to,
+    subject,
+    html,
+  });
+  return true;
+}
+
+async function sendEmailOtp(to: string, code: string): Promise<boolean> {
+  return sendEmail({
+    to,
+    fromName: 'CineDistrict',
     subject: `${code} is your CineDistrict login OTP`,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;background:#090B10;color:#F4F4F5;padding:28px;border-radius:16px;max-width:460px;">
@@ -49,7 +87,6 @@ async function sendEmailOtp(to: string, code: string): Promise<boolean> {
       </div>
     `,
   });
-  return true;
 }
 
 async function sendPhoneOtp(to: string, code: string): Promise<boolean> {
@@ -154,24 +191,24 @@ export async function sendBookingConfirmationEmail(
     showFormat: string;
     seats: string[];
     totalAmount: number;
+    ticketUrl?: string;
   }
 ): Promise<boolean> {
   if (!toEmail || toEmail.endsWith('.local')) return false;
-  const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || '').trim();
-  if (!user || !pass) {
-    console.log(`🎟️ [CineDistrict M-Ticket] Email preview for ${toEmail}: ${booking.bookingId} (${booking.movieTitle})`);
-    return false;
-  }
 
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: { user, pass },
-  });
+  const downloadButton = booking.ticketUrl
+    ? `
+        <div style="margin-top:20px;text-align:center;">
+          <a href="${booking.ticketUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#F84464;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:12px 24px;border-radius:10px;">
+            Download / View M-Ticket
+          </a>
+        </div>
+      `
+    : '';
 
-  await transporter.sendMail({
-    from: `"CineDistrict Tickets" <${user}>`,
+  const sent = await sendEmail({
     to: toEmail,
+    fromName: 'CineDistrict Tickets',
     subject: `Your M-Ticket for ${booking.movieTitle} (${booking.bookingId})`,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;background:#090B10;color:#F4F4F5;padding:28px;border-radius:16px;max-width:500px;">
@@ -184,8 +221,13 @@ export async function sendBookingConfirmationEmail(
           <p style="margin:0 0 6px;color:#FBBF24;font-size:13px;"><strong>Seats:</strong> ${booking.seats.join(', ')}</p>
           <p style="margin:0;color:#FFFFFF;font-size:14px;"><strong>Total Paid:</strong> ₹${booking.totalAmount}</p>
         </div>
+        ${downloadButton}
       </div>
     `,
   });
-  return true;
+
+  if (!sent) {
+    console.log(`🎟️ [CineDistrict M-Ticket] Email preview for ${toEmail}: ${booking.bookingId} (${booking.movieTitle})`);
+  }
+  return sent;
 }

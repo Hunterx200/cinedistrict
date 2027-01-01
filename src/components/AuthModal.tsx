@@ -371,26 +371,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         <div className="pt-2 border-t border-white/10 space-y-2">
           <p className="text-[11px] text-zinc-400 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            Quick Demo Accounts:
+            Quick Demo Account:
           </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => fillDemo('demo@cinedistrict.in', 'demo123')}
-              className="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs text-zinc-200 text-left cursor-pointer"
-            >
-              <div className="font-bold text-white">Demo User (Sanu)</div>
-              <div className="text-[10px] text-zinc-400 truncate">demo@cinedistrict.in</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo('admin@cinedistrict.in', 'admin123')}
-              className="px-3 py-2 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/25 text-xs text-amber-200 text-left cursor-pointer"
-            >
-              <div className="font-bold text-amber-300">Admin Panel</div>
-              <div className="text-[10px] text-amber-300/80 truncate">admin@cinedistrict.in</div>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => fillDemo('demo@cinedistrict.in', 'demo123')}
+            className="w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs text-zinc-200 text-left cursor-pointer"
+          >
+            <div className="font-bold text-white">Demo User (Sanu)</div>
+            <div className="text-[10px] text-zinc-400 truncate">demo@cinedistrict.in</div>
+          </button>
         </div>
       </div>
     </div>

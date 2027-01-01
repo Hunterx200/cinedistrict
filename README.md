@@ -9,6 +9,7 @@
 [![Three.js](https://img.shields.io/badge/Three.js-3D_Hall-000000?style=flat-square&logo=three.js&logoColor=white)](https://threejs.org)
 [![Express](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com)
 [![WebSockets](https://img.shields.io/badge/WebSockets-Live_Seats-10B981?style=flat-square)](https://github.com/websockets/ws)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
 Browse movies across 7 languages, explore an interactive 3D cinema hall, lock seats in real time over WebSockets, pay with a built-in digital wallet, and download scannable QR M-tickets.
 
@@ -125,3 +126,9 @@ This repo includes [render.yaml](render.yaml) for full-stack deployment (fronten
 - **Build Command:** `npm install && npm run build`
 - **Start Command:** `npm start`
 - **Health Check:** `/api/health`
+
+---
+
+## License
+
+Distributed under the MIT License. See [LICENSE](LICENSE) for more information.

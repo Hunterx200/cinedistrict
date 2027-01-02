@@ -1,5 +1,54 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   CineDistrict Design System
+   - 8-Point Grid: 8px base unit (--space-1 .. --space-8)
+   - Type Scale: 1.25 Major Third (--type-xs .. --type-3xl)
+   - 60-30-10 Rule: 60% Canvas, 30% Elevated Surface, 10% Brand Accent
+   ========================================================================== */
+:root {
+  /* 8-Point Grid */
+  --space-0_5: 4px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+  --space-8: 64px;
+
+  /* Modular Type Scale (1.25 Major Third) */
+  --type-xs: 0.75rem;
+  --type-sm: 0.875rem;
+  --type-base: 1rem;
+  --type-lg: 1.25rem;
+  --type-xl: 1.563rem;
+  --type-2xl: 1.953rem;
+  --type-3xl: 2.441rem;
+
+  /* 60-30-10 Color System (Dark Cinema Mode) */
+  --ds-canvas-60: #0F131D;
+  --ds-surface-30: #171C2B;
+  --ds-surface-border: rgba(255, 255, 255, 0.12);
+  --ds-accent-10: #F84464;
+  --ds-accent-gold-10: #F59E0B;
+  --ds-text-primary: #F4F4F5;
+  --ds-text-muted: #A1A1AA;
+
+  /* Radii & Motion */
+  --ds-radius-md: 16px;
+  --ds-radius-lg: 24px;
+  --ds-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.light-theme {
+  --ds-canvas-60: #F8FAFC;
+  --ds-surface-30: #FFFFFF;
+  --ds-surface-border: #E2E8F0;
+  --ds-text-primary: #0F172A;
+  --ds-text-muted: #475569;
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
@@ -275,4 +324,51 @@ html.light-theme :is(main, .theme-surface) .seat-sold.seat-sold {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Micro-interactions & Design System Utilities */
+.ds-card-lift {
+  transition:
+    transform 320ms var(--ds-ease-out),
+    box-shadow 320ms var(--ds-ease-out),
+    border-color 240ms ease;
+}
+
+.ds-card-lift:hover {
+  transform: translateY(-6px);
+}
+
+.ds-card-lift:active {
+  transform: translateY(-2px) scale(0.985);
+}
+
+.ds-btn-press {
+  transition:
+    transform 160ms var(--ds-ease-out),
+    filter 180ms ease,
+    background-color 180ms ease;
+}
+
+.ds-btn-press:active {
+  transform: scale(0.96);
+}
+
+.ds-poster-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.14) 48%,
+    transparent 66%
+  );
+  transform: translateX(-120%);
+  transition: transform 650ms var(--ds-ease-out);
+  z-index: 15;
+}
+
+.group:hover .ds-poster-sheen::after {
+  transform: translateX(120%);
 }

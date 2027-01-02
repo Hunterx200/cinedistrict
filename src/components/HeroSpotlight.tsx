@@ -24,10 +24,19 @@ function drawHeroScreenCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (img && img.complete && img.naturalWidth > 0) {
-    const scale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+    // Full-bleed cover crop so hero posters fill the cinema lightbox without dark bars
+    const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
     const w = img.naturalWidth * scale;
     const h = img.naturalHeight * scale;
     ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+
+    // Subtle cinema vignette & bottom depth gradient
+    const vignette = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    vignette.addColorStop(0, 'rgba(7, 9, 15, 0.14)');
+    vignette.addColorStop(0.55, 'rgba(7, 9, 15, 0)');
+    vignette.addColorStop(1, 'rgba(7, 9, 15, 0.45)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   } else {
     const [mainPart, subPart] = movie.title.includes(':')
       ? movie.title.split(':').map((s) => s.trim())
@@ -71,6 +80,11 @@ function drawHeroScreenCanvas(
       ctx.fillText(`— ${subPart.toUpperCase()} —`, canvas.width / 2, startY + lines.length * 38 + 6, canvas.width - 48);
     }
   }
+
+  // Crisp inner cinema lightbox rim
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, canvas.width - 3, canvas.height - 3);
 }
 
 function createHeroScreenTexture(movie: Movie): THREE.CanvasTexture {
@@ -189,6 +203,27 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       opacity: 0.75,
     });
     scene.add(new THREE.Points(starGeo, starMat));
+
+    // Warm golden cinema bokeh particles drifting in the foreground
+    const bokehCount = 55;
+    const bokehPositions = new Float32Array(bokehCount * 3);
+    for (let i = 0; i < bokehCount; i++) {
+      bokehPositions[i * 3] = (Math.random() - 0.5) * 18;
+      bokehPositions[i * 3 + 1] = Math.random() * 5 - 1.5;
+      bokehPositions[i * 3 + 2] = -Math.random() * 10 - 1.5;
+    }
+    const bokehGeo = new THREE.BufferGeometry();
+    bokehGeo.setAttribute('position', new THREE.BufferAttribute(bokehPositions, 3));
+    const bokehMat = new THREE.PointsMaterial({
+      color: '#FBBF24',
+      size: 0.11,
+      transparent: true,
+      opacity: 0.38,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const bokehPoints = new THREE.Points(bokehGeo, bokehMat);
+    scene.add(bokehPoints);
 
     // Glowing Top Moon/Orb + Subtle Volumetric Spotlight Cone
     const moonMesh = new THREE.Mesh(
@@ -434,11 +469,29 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
     let lastFrameTime = performance.now();
     let animId = 0;
     const targetSky = new THREE.Color();
+    let parallaxX = 0;
+    let parallaxY = 0;
+
+    const handleParallax = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      parallaxX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.36;
+      parallaxY = ((e.clientY - rect.top) / rect.height - 0.5) * -0.14;
+    };
+    container.addEventListener('pointermove', handleParallax);
 
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
       const dt = Math.min(now - lastFrameTime, 100);
       lastFrameTime = now;
+
+      // Subtle camera parallax & bokeh drift
+      const baseCamY = container.clientWidth < 640 ? 0.72 : 0.85;
+      camera.position.x = THREE.MathUtils.lerp(camera.position.x, parallaxX, 0.05);
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, baseCamY + parallaxY, 0.05);
+      camera.lookAt(0, 0.32, -6.5);
+      bokehPoints.rotation.y = now * 0.00004;
+      bokehPoints.position.y = Math.sin(now * 0.0005) * 0.12;
 
       if (!isDragging) {
         if (Math.abs(velocity) > 0.0025) {
@@ -526,6 +579,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
+      container.removeEventListener('pointermove', handleParallax);
       dom.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);

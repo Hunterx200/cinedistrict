@@ -1,4 +1,6 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { LANGUAGES, MOVIES } from './data/movies';
 import { BookingRecord, City, Language, Movie, MovieFormat, Showtime, Theatre } from './types/cinema';
 import {
@@ -28,6 +30,8 @@ const MyBookingsModal = lazy(() =>
 );
 const OffersModal = lazy(() => import('./components/OffersModal').then((m) => ({ default: m.OffersModal })));
 const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+
+gsap.registerPlugin(ScrollTrigger);
 const AdminModal = lazy(() => import('./components/AdminModal').then((m) => ({ default: m.AdminModal })));
 const CinemasView = lazy(() => import('./components/CinemasView').then((m) => ({ default: m.CinemasView })));
 const ProfileModal = lazy(() => import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })));
@@ -584,6 +588,58 @@ export function App() {
     });
   };
 
+  const homeRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bookingMovie || detailMovie || selectedSlot || isCinemasView || !isCatalogReady || !homeRootRef.current) {
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>('.ds-scroll-section').forEach((section) => {
+        gsap.fromTo(
+          section,
+          { opacity: 0, y: 24 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.55,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: section,
+              start: 'top 88%',
+              once: true,
+            },
+          }
+        );
+      });
+
+      gsap.utils.toArray<HTMLElement>('.ds-scroll-grid').forEach((grid) => {
+        if (!grid.children.length) return;
+        gsap.fromTo(
+          grid.children,
+          { opacity: 0, y: 20 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.45,
+            stagger: 0.04,
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: grid,
+              start: 'top 88%',
+              once: true,
+            },
+          }
+        );
+      });
+    }, homeRootRef);
+
+    return () => ctx.revert();
+  }, [bookingMovie, detailMovie, selectedSlot, isCinemasView, isCatalogReady, showAllGrid, catalogTab]);
+
   return (
     <div className="theme-page min-h-screen flex flex-col bg-[#0F131D] text-zinc-100 transition-colors">
       <Navbar
@@ -693,7 +749,7 @@ export function App() {
             />
           </Suspense>
         ) : (
-          <div className="space-y-10">
+          <div ref={homeRootRef} className="space-y-10">
             {/* Hero Spotlight */}
             {!hasActiveFilter && (
               isCatalogReady ? (
@@ -711,7 +767,7 @@ export function App() {
             )}
 
             {/* Language Filter Bar */}
-            <section className="space-y-4">
+            <section className="ds-scroll-section space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                   <h2 className="theme-heading font-display text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2.5">
@@ -928,7 +984,7 @@ export function App() {
 
             {/* Full Movie Grid below the showcase & banner */}
             {!showAllGrid && !hasActiveFilter && filteredMovies.length > 0 && (
-              <section className="space-y-5 pt-2">
+              <section className="ds-scroll-section space-y-5 pt-2">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                   <div>
                     <h2 className="theme-heading font-display text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2.5">
@@ -940,7 +996,7 @@ export function App() {
                     </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-4 sm:gap-6">
+                <div className="ds-scroll-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-4 sm:gap-6">
                   {filteredMovies.map((movie) => (
                     <MovieCard
                       key={`grid-${movie.id}`}

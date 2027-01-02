@@ -19,11 +19,11 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   onToggleWatchlist,
 }) => {
   return (
-    <div className="theme-surface group flex flex-col rounded-2xl bg-[#171C2B]/95 border border-white/12 hover:border-[#F84464]/50 overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-14px_rgba(248,68,100,0.25)]">
+    <div className="theme-surface ds-card-lift group flex flex-col rounded-2xl bg-[#171C2B]/95 border border-white/12 hover:border-[#F84464]/55 overflow-hidden hover:shadow-[0_22px_44px_-14px_rgba(248,68,100,0.28)]">
       {/* Poster Container */}
       <div
         onClick={() => onSelectMovie(movie)}
-        className="relative aspect-[2/3] overflow-hidden cursor-pointer"
+        className="ds-poster-sheen relative aspect-[2/3] overflow-hidden cursor-pointer"
       >
         <PosterArtwork
           movie={movie}
@@ -45,7 +45,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
               onToggleWatchlist(movie.id);
             }}
             aria-label={isWatchlisted ? 'Remove from watchlist' : 'Add to watchlist'}
-            className={`absolute top-10 right-2.5 z-20 p-1.5 rounded-full border transition-colors cursor-pointer ${
+            className={`ds-btn-press absolute top-10 right-2.5 z-20 p-1.5 rounded-full border cursor-pointer ${
               isWatchlisted
                 ? 'bg-[#F84464] border-[#FF6B84] text-white'
                 : 'bg-black/65 border-white/15 text-zinc-300 hover:text-white'

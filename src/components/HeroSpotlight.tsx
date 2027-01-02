@@ -204,6 +204,21 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
     });
     scene.add(new THREE.Points(starGeo, starMat));
 
+    // Dynamic Ambient Light + Stage Floor Ambient Glow synced to active movie
+    const ambientLight = new THREE.AmbientLight(screens[0].posterTheme.accent, 0.55);
+    scene.add(ambientLight);
+
+    const floorGlowMat = new THREE.MeshBasicMaterial({
+      color: screens[0].posterTheme.accent,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    });
+    const floorGlowMesh = new THREE.Mesh(new THREE.CircleGeometry(3.8, 32), floorGlowMat);
+    floorGlowMesh.rotation.x = -Math.PI / 2;
+    floorGlowMesh.position.set(0, -1.83, -6.2);
+    scene.add(floorGlowMesh);
+
     // Warm golden cinema bokeh particles drifting in the foreground
     const bokehCount = 55;
     const bokehPositions = new Float32Array(bokehCount * 3);
@@ -559,10 +574,12 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         labelMat.opacity = isFront ? 1.0 : 0.65;
       });
 
-      // Sky colour = blurred colour of the front poster
+      // Sky colour & ambient light = blurred colour of the front poster
       const frontMovie = screens[frontIdx];
       targetSky.set(frontMovie.posterTheme.via).lerp(new THREE.Color('#06080E'), 0.65);
       (scene.background as THREE.Color).lerp(targetSky, 0.06);
+      ambientLight.color.lerp(new THREE.Color(frontMovie.posterTheme.accent), 0.06);
+      floorGlowMat.color.lerp(new THREE.Color(frontMovie.posterTheme.accent), 0.06);
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(scene.background as THREE.Color);
       }
@@ -599,7 +616,16 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
   const m = activeMovie.durationMins % 60;
 
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#06080E] shadow-2xl">
+    <div className="relative">
+      {/* Dynamic Cinema Ambient Light Halo behind Hero */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-3 -z-10 rounded-[36px] blur-3xl opacity-45 transition-all duration-700"
+        style={{
+          background: `radial-gradient(ellipse 75% 65% at 50% 45%, ${activeMovie.posterTheme.accent}55, ${activeMovie.posterTheme.from}33 55%, transparent 80%)`,
+        }}
+      />
+      <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#06080E] shadow-2xl">
       {/* Top Center Cosmic Brand Header (matching reference UI) */}
       <div className="pointer-events-none absolute top-5 left-4 right-4 z-20 flex flex-col items-center text-center">
         <h2 className="font-display text-2xl sm:text-3xl font-black tracking-[0.14em] uppercase text-white">
@@ -695,5 +721,6 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         </button>
       </div>
     </section>
+    </div>
   );
 };

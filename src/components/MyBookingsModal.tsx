@@ -58,11 +58,11 @@ export const MyBookingsModal: React.FC<MyBookingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
+      className="ds-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="theme-surface w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl bg-[#11141E] border border-white/15 shadow-2xl overflow-hidden"
+        className="ds-modal-panel theme-surface w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl bg-[#11141E] border border-white/15 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">

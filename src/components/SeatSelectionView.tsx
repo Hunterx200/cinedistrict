@@ -425,9 +425,33 @@ export const SeatSelectionView: React.FC<SeatSelectionViewProps> = ({
 
   // ==================== TICKET CONFIRMATION VIEW ====================
   if (step === 'ticket' && confirmedTicket) {
+    const confettiColors = ['#F84464', '#FBBF24', '#10B981', '#60A5FA', '#F472B6'];
     return (
-      <div className="max-w-xl mx-auto py-4">
-        <div className="rounded-3xl bg-[#11141E] border border-white/15 overflow-hidden shadow-2xl">
+      <div className="relative max-w-xl mx-auto py-4">
+        {/* Celebration Confetti Burst */}
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex justify-center overflow-hidden h-72" aria-hidden="true">
+          {Array.from({ length: 18 }).map((_, idx) => {
+            const left = 10 + ((idx * 19) % 80);
+            const tx = ((idx % 2 === 0 ? 1 : -1) * (20 + (idx * 13) % 70));
+            const delay = (idx % 6) * 0.08;
+            return (
+              <span
+                key={idx}
+                className="ds-confetti-piece absolute top-0 w-2.5 h-3.5 rounded-sm"
+                style={
+                  {
+                    left: `${left}%`,
+                    backgroundColor: confettiColors[idx % confettiColors.length],
+                    animationDelay: `${delay}s`,
+                    '--tx': `${tx}px`,
+                  } as React.CSSProperties
+                }
+              />
+            );
+          })}
+        </div>
+
+        <div className="ds-modal-panel rounded-3xl bg-[#11141E] border border-white/15 overflow-hidden shadow-2xl">
           <div className="bg-gradient-to-r from-emerald-500/20 via-emerald-500/10 to-transparent p-6 border-b border-white/10 flex items-center gap-3">
             <CheckCircle2 className="w-8 h-8 text-emerald-400 shrink-0" />
             <div>

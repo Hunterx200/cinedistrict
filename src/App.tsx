@@ -759,8 +759,8 @@ export function App() {
                   onOpenMovie={handleOpenMovie}
                 />
               ) : (
-                <div className="rounded-3xl border border-white/10 bg-[#06080E] h-[calc(100svh-6rem)] min-h-[480px] sm:h-[560px] flex flex-col items-center justify-center gap-3 text-zinc-400">
-                  <div className="w-9 h-9 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
+                <div className="ds-shimmer rounded-3xl border border-white/10 bg-[#06080E] h-[calc(100svh-6rem)] min-h-[480px] sm:h-[560px] flex flex-col items-center justify-center gap-4 text-zinc-400 p-6">
+                  <div className="w-40 h-56 rounded-2xl bg-white/[0.06] border border-white/10" />
                   <p className="text-xs uppercase tracking-[0.2em]">Loading Spotlight...</p>
                 </div>
               )

@@ -372,3 +372,59 @@ html.light-theme :is(main, .theme-surface) .seat-sold.seat-sold {
 .group:hover .ds-poster-sheen::after {
   transform: translateX(120%);
 }
+
+/* Smooth Modal & Page Entrance Animations */
+@keyframes dsFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dsModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dsShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes dsConfettiFall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -12px, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 20px), 260px, 0) rotate(540deg) scale(0.75);
+  }
+}
+
+.ds-modal-backdrop {
+  animation: dsFadeIn 220ms ease-out both;
+}
+
+.ds-modal-panel {
+  animation: dsModalPop 280ms var(--ds-ease-out) both;
+}
+
+.ds-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 25%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.03) 75%
+  );
+  background-size: 200% 100%;
+  animation: dsShimmer 1.6s infinite linear;
+}
+
+.ds-confetti-piece {
+  animation: dsConfettiFall 1.8s cubic-bezier(0.2, 0.8, 0.4, 1) forwards;
+}

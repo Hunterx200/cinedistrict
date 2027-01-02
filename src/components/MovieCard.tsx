@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Movie } from '../types/cinema';
 import { PosterArtwork } from './PosterArtwork';
 import { Star, Play, Heart } from 'lucide-react';
@@ -18,8 +18,31 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   isWatchlisted = false,
   onToggleWatchlist,
 }) => {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || !cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    const rotateY = (x - 0.5) * 9;
+    const rotateX = (0.5 - y) * 9;
+    cardRef.current.style.transform = `perspective(800px) rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg) translateY(-6px)`;
+  };
+
+  const handlePointerLeave = () => {
+    if (!cardRef.current) return;
+    cardRef.current.style.transform = '';
+  };
+
   return (
-    <div className="theme-surface ds-card-lift group flex flex-col rounded-2xl bg-[#171C2B]/95 border border-white/12 hover:border-[#F84464]/55 overflow-hidden hover:shadow-[0_22px_44px_-14px_rgba(248,68,100,0.28)]">
+    <div
+      ref={cardRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className="theme-surface ds-card-lift group flex flex-col rounded-2xl bg-[#171C2B]/95 border border-white/12 hover:border-[#F84464]/55 overflow-hidden hover:shadow-[0_22px_44px_-14px_rgba(248,68,100,0.28)]"
+      style={{ willChange: 'transform' }}
+    >
       {/* Poster Container */}
       <div
         onClick={() => onSelectMovie(movie)}
